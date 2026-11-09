@@ -1,54 +1,8 @@
-# SPDK target 使能 io stash 与 QoS
+# SPDK Target QoS 使能与测试
 
-本文主要说明在 io stash 与 QoS 特性使能场景下，`spdk_tgt` 的测试方式。
+本文介绍如何在 SPDK NVMe-oF/RDMA Target 中配置和验证 QoS（qdlimit）。
 
-注意点：spdk_tgt启用绑、配置的大页内存、网卡、盘不要跨P
-
-## 推荐启用策略
-
-建议开启 io stash。此时测试上层软件时，SPDK 不需要做任何修改，NVMf RDMA target 仍使用默认 DPDK mempool。
-
-测试时建议从低并发、大块 I/O 开始，例如先使用 128K I/O size 和较低并发数验证链路、带宽与稳定性，再逐步增加并发数。
-
-## 使能前后方案对比
-
-![io stash 使能前后对比](img/iostash_enablement_comparison.png)
-
-## BIOS 设置
-
-使用前需要先进入 BIOS 配置 Cache Mode，LPI，SMT2，TidCMP，UFS，One Numa Per Socket，Die Interleaving
-
-BIOS 路径：
-
-```text
-Advanced -> Performance Config
-```
-
-将 Cache Mode 设置为：
-
-```text
-in:share out:share
-```
-
-将 LPI，SMT2，TidCMP，UFS 设置为：
-
-```text
-Enabled
-```
-
-BIOS 路径：
-
-```text
-Advanced -> Memory Config
-```
-
-将 One Numa Per Socket，Die Interleaving 设置为：
-
-```text
-Enabled
-```
-
-保存 BIOS 配置后重启系统。
+测试时建议从低并发、大块 I/O 开始，例如先使用 128 KiB I/O 验证链路和稳定性，再逐步增加并发。
 
 ## 网卡，内存及磁盘配置
 
@@ -88,17 +42,17 @@ cat /sys/block/nvme0n1/device/device/numa_node
 
 ## 获取并编译 QoS 版本 SPDK
 
-qdlimit 不是 SPDK v23.01.1 原生功能，必须使用包含该功能的 `nof_qos` 分支：
+qdlimit 不是 SPDK v23.01.1 原生功能，本文使用已集成该功能的 `dev_L0` 分支：
 
 ```text
-https://gitcode.com/boostkit/spdk/tree/nof_qos
+https://gitcode.com/boostkit/spdk/tree/dev_L0
 ```
 
 ### 1. 拉取源码
 
 ```bash
-git clone -b nof_qos --single-branch https://gitcode.com/boostkit/spdk.git spdk-nof-qos
-cd spdk-nof-qos
+git clone -b dev_L0 --single-branch https://gitcode.com/boostkit/spdk.git spdk-dev_L0
+cd spdk-dev_L0
 git submodule update --init
 ```
 
@@ -111,7 +65,7 @@ git branch --show-current
 输出应为：
 
 ```text
-nof_qos
+dev_L0
 ```
 
 ### 2. 安装编译依赖
@@ -162,55 +116,19 @@ sudo HUGEMEM=4096 ./scripts/setup.sh
 
 不要在承载系统盘或其他业务盘的设备上直接执行绑定操作。
 
-## io stash 使能与测试
+## NVMe-oF/RDMA 环境搭建与压测
 
-io stash 可以作为第一阶段测试方式单独开启。
+以下 Target 配置命令通常需要 root 权限执行。
 
-以下命令通常需要 root 权限执行。
+### 1. 启动 SPDK Target
 
-### 1. 编译并加载 io stash
-
-拉取代码仓：
+选择与网卡、NVMe 盘和大页内存所在 NUMA 节点相匹配的核心。以下以核心 0–7 为例：
 
 ```bash
-git clone https://gitcode.com/openeuler/cache_tuner.git
-```
-
-进入 `cache_stash` 模块目录并编译。如果 clone 后仓库目录名为 `cache_tuner`，路径通常是 `cache_tuner/cache_stash`：
-
-```bash
-cd cache_tuner/cache_stash
-make -j
-```
-
-加载模块：
-
-```bash
-insmod cache_stash.ko
-```
-
-打开 LLC stash：
-
-```bash
-echo 1 > /sys/kernel/cache_stash/llc_enable
-```
-
-检查是否启用成功。打印 `1` 表示使能成功：
-
-```bash
-cat /sys/kernel/cache_stash/llc_enable
-```
-
-### 2. 启动 spdk_tgt
-
-io stash-only 模式下，测试方式和原生一致：
-
-```bash
-# 这里默认用了cpu0前8个核，若网卡、盘再cpu1，需要调整
 ./build/bin/spdk_tgt -m 0xff
 ```
 
-### 3. 配置 NVMf RDMA target
+### 2. 配置 NVMe-oF/RDMA Target
 
 `spdk_tgt` 启动后，可以参考如下 RPC 创建 RDMA transport、PCIe NVMe bdev、subsystem、namespace 和 listener：
 
@@ -234,7 +152,7 @@ io stash-only 模式下，测试方式和原生一致：
 
 其中 `<ip1>/<port1>`、`<ip2>/<port2>` 替换为实际 RDMA 网卡 IP 和端口，可配置多个网口的监听。
 
-### 4. client perf测试命令
+### 3. 使用 perf 压测
 
 服务端spdk_tgt启动配置完成后，进入spdk源码根目录，压测工具命令如下
 
@@ -319,81 +237,9 @@ M = round(R / (R + W) * 100)
 
 测试过程通过调整-q，控制并发
 
-### 5. 使用 DevKit-CLI 查看内存带宽
-
-进行 `perf` 压测时，可以在 Target 端使用 Kunpeng DevKit-CLI 同步观察内存带宽，
-用于对比使能 io stash 前后的内存访问开销。建议先启动客户端 `perf`，等待带宽进入
-稳定状态，再在 Target 端另开终端执行采集。
-
-#### 5.1 下载 DevKit-CLI
-
-下载 Kunpeng 平台的 DevKit-CLI 26.0.RC1 安装包：
-
-```bash
-wget -O DevKit-CLI-26.0.RC1-Linux-Kunpeng.tar.gz \
-  "https://kunpeng-repo.obs.cn-north-4.myhuaweicloud.com/Kunpeng%20DevKit/Kunpeng%20DevKit%2026.0.RC1/DevKit-CLI-26.0.RC1-Linux-Kunpeng.tar.gz"
-```
-
-#### 5.2 解压并定位 devkit
-
-```bash
-tar -xzf DevKit-CLI-26.0.RC1-Linux-Kunpeng.tar.gz
-find . -type f -name devkit
-```
-
-进入 `devkit` 文件所在目录；如果文件没有执行权限，先执行：
-
-```bash
-chmod +x ./devkit
-```
-
-#### 5.3 在压测期间采集内存带宽
-
-在 Target 端执行以下命令，采集 3 秒的访存数据：
-
-```bash
-./devkit tuner memory -d 3
-```
-
-`-d 3` 表示采集持续时间为 3 秒。该命令默认采集缓存和内存相关指标；如果只关注
-DDR 访存情况，可以使用：
-
-```bash
-./devkit tuner memory -d 3 -m 3
-```
-
-其中 `-m 3` 表示仅采集 DDR 指标。若普通用户没有访问 PMU 的权限，可使用 root
-用户执行，或者在命令前添加 `sudo`。
-
-测试时重点观察输出中的内存读带宽、写带宽和总带宽。对比不同测试结果时，应保持
-`perf` 的读写模式、块大小、队列深度、绑核方式和运行时长一致。由于 3 秒采样只反映
-短时间窗口，建议在 `perf` 稳态阶段连续执行多次，或者适当增大 `-d` 的值。
-
-命令参数的完整说明参见
-[Kunpeng DevKit 26.0.RC1 访存统计分析](https://www.hikunpeng.com/document/detail/zh/kunpengdevkithistory/devkit_26_0_rc1/tuning/KunpengDevKitCli_0066.html)。
-
-### 6. 测试数据参考
-
-以下测试数据为内部测试工具测试，外部测试使用spdk自带perf应该类似，同并发端到端带宽可能有所差异
-测试使用4块huawei V6盘，一张2 * 100G CX6网卡，spdk_tgt绑8个核
-
-单位：GB
-
-| 盘数 | 读写模式 | 块大小 | 每盘请求并发 | 客户端读带宽 | 客户端写带宽 | 后端读带宽 | 后端写带宽 | 后端总带宽 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 4 | 读 | 128k | 16 | 13.96 | 0 | 0.13 | 0.1 | 0.23 |
-| 4 | 读 | 128k | 32 | 19.96 | 0 | 0.34 | 2.06 | 2.4 |
-| 4 | 读 | 128k | 64 | 21.53 | 0 | 1 | 14.9 | 15.9 |
-| 4 | 写 | 128k | 8 | 0 | 18.04 | 0.08 | 0.1 | 0.18 |
-| 4 | 写 | 128k | 16 | 0 | 18.04 | 0.1 | 0.12 | 0.22 |
-| 4 | 写 | 128k | 32 | 0 | 18.04 | 0.57 | 4.11 | 4.68 |
-
-原生即没有内存缩减的情况，后端内存读、写带宽和前端的读写带宽总和差不多是1:1
-使能io stash后，上表测试数据可以观测到，32并发以下，后端内存读写带宽远小于客户端带宽，32并发再往上后端内存写带宽会有比较明显增加
-
 ## QoS 限流介绍
 
-本文所说的 QoS 是 `nof_qos` 分支实现的 qdlimit 功能。它是 NVMe-oF/RDMA data buffer 分配前的 per-SSD 并发准入控制。
+本文所说的 QoS 是 `dev_L0` 分支中的 qdlimit 功能。它是 NVMe-oF/RDMA data buffer 分配前的 per-SSD 并发准入控制。
 
 RDMA transport 的 data buffer 由所有连接和 namespace 共用。当某块慢盘或忙盘堆积
 大量在途请求时，这些请求会长期占用共享 buffer，进而影响其他盘。qdlimit 在请求
@@ -410,12 +256,9 @@ qdlimit 的主要特点如下：
 - 同一 bdev 映射出的多个 namespace 共用同一份限制。
 - 配置可以在运行时动态修改，但不会跨 `spdk_tgt` 重启保存。
 
-io stash 与 qdlimit 解决的问题不同：io stash 用于降低内存带宽压力，qdlimit 用于
-限制单盘对共享 data buffer 的占用。两者可以同时使能。
-
 ## QoS 使能与配置
 
-QoS 不需要额外的启动参数。使用 `nof_qos` 分支编译出的 `spdk_tgt`，创建 RDMA
+QoS 不需要额外的启动参数。使用 `dev_L0` 分支编译出的 `spdk_tgt`，创建 RDMA
 transport 和后端 bdev 后，通过 RPC 为指定 bdev 设置 `depth` 即可生效。
 
 ### 1. 启动并配置 Target
