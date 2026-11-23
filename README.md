@@ -63,8 +63,11 @@ SPDK整体上从上到下分为应用协议层、存储服务层、块存储设�
 │       ├── public_sys-resources      # 中文公共资源目录
 │       ├── installation_guide.md     # SPDK KAE加速安装指南
 │       ├── user_guide.md             # SPDK KAE加速用户指南
-│       └── release_notes.md          # 版本说明
+│       ├── release_notes.md          # KAE版本说明
+│       ├── qdlimit_feature_guide.md  # qdlimit特性指南
+│       └── qdlimit_release_notes.md  # qdlimit版本说明
 ├── spdk-21.01.1-for-KAE.patch        # SPDK使能KAE补丁文件
+├── spdk_v23.01.1_dev_L0.patch        # 基于SPDK v23.01.1的dev_L0完整变更补丁
 └── README.md                         # 介绍文档
 ```
 
@@ -79,6 +82,13 @@ KAE使能SPDK的环境要求、KAE的安装方法以及SPDK的编译安装请参
 ## 用户指南<a id="ZH-CN_TOPIC_0000002520989184"></a>
 
 关于SPDK相关特性的使用方法请参见《[用户指南](docs/zh/user_guide.md)》。
+
+## qdlimit 特性
+
+本仓库还提供基于 SPDK `v23.01.1` 的 `dev_L0` 分支改动。qdlimit 特性指南介绍其原理、构建、配置和验证方法；版本说明书列出该版本的改动和配套信息。
+
+- [qdlimit 特性指南](docs/zh/qdlimit_feature_guide.md)
+- [qdlimit 版本说明书](docs/zh/qdlimit_release_notes.md)
 
 ## 安全声明<a id="ZH-CN_TOPIC_0000002551446047"></a>
 
@@ -123,4 +133,5 @@ KAE使能SPDK的环境要求、KAE的安装方法以及SPDK的编译安装请参
 
 | 文档版本 | 发布日期  | 修改说明 |
 | ------- | -------|----------|
+| 02 | 2026-11-23 | 增加 qdlimit 特性指南、版本说明书及 `dev_L0` patch 入口。|
 | 01 | 2024-06-30 | 第一次正式发布。|
