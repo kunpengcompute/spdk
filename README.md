@@ -16,7 +16,7 @@
 
 **图 1** 软件架构图<a id="fig17242642112411"></a><a id="软件架构图"></a>
 
-![](docs/zh/figures/introduction.png "软件架构图")
+![软件架构图](docs/zh/figures/introduction.png "软件架构图")
 
 SPDK整体上从上到下分为应用协议层、存储服务层、块存储设备层、驱动层。
 
@@ -83,12 +83,12 @@ KAE使能SPDK的环境要求、KAE的安装方法以及SPDK的编译安装请参
 
 关于SPDK相关特性的使用方法请参见《[用户指南](docs/zh/user_guide.md)》。
 
-## qdlimit 特性
+## qdlimit特性
 
-本仓库还提供基于 SPDK `v23.01.1` 的 `dev_L0` 分支改动。qdlimit 特性指南介绍其原理、构建、配置和验证方法；版本说明书列出该版本的改动和配套信息。
+本仓库还提供基于SPDK `v23.01.1`的`dev_L0`分支改动。qdlimit特性指南介绍其原理、构建、配置和验证方法；版本说明书列出该版本的改动和配套信息。
 
-- [qdlimit 特性指南](docs/zh/qdlimit_feature_guide.md)
-- [qdlimit 版本说明书](docs/zh/qdlimit_release_notes.md)
+- [qdlimit特性指南](docs/zh/qdlimit_feature_guide.md)
+- [qdlimit版本说明书](docs/zh/qdlimit_release_notes.md)
 
 ## 安全声明<a id="ZH-CN_TOPIC_0000002551446047"></a>
 
@@ -127,11 +127,11 @@ KAE使能SPDK的环境要求、KAE的安装方法以及SPDK的编译安装请参
 
 ## 贡献声明<a id="ZH-CN_TOPIC_0000002551828941"></a>
 
-欢迎大家为社区做贡献，如果使用过程中有任何问题/建议，或者需要反馈特性需求和bug报告，可以提交[Issues](https://gitcode.com/boostkit/community/blob/master/docs/contributor/issue-submit.md)联系我们，具体贡献方法可参考[这里](https://gitcode.com/boostkit/community/blob/master/docs/contributor/contributing.md)。同时也欢迎大家在[讨论专区](https://gitcode.com/boostkit/community/discussions)展开讨论交流。感谢您的支持。
+欢迎大家为社区做贡献，如果使用过程中有任何问题/建议，或者需要反馈特性需求和bug报告，可以提交[Issues](https://gitcode.com/boostkit/community/blob/master/docs/contributor/issue-submit.md)联系我们，具体贡献方法可参考[贡献指南](https://gitcode.com/boostkit/community/blob/master/docs/contributor/contributing.md)。同时也欢迎大家在[讨论专区](https://gitcode.com/boostkit/community/discussions)展开讨论交流。感谢您的支持。
 
 ## 修订记录
 
 | 文档版本 | 发布日期  | 修改说明 |
 | ------- | -------|----------|
-| 02 | 2026-11-23 | 增加 qdlimit 特性指南、版本说明书及 `dev_L0` patch 入口。|
+| 02 | 2026-11-23 | 增加qdlimit特性指南、版本说明书及`dev_L0` patch入口。|
 | 01 | 2024-06-30 | 第一次正式发布。|
