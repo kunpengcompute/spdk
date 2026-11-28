@@ -253,7 +253,6 @@ qdlimit 的主要特点如下：
 - `depth` 表示每个 Target poll core 上，该 bdev 最多允许的在途 buffer-holding 请求数。
 - 某块盘的全局并发上限约为 `depth * 实际处理该盘 I/O 的 poll group 数量`。
 - `depth` 设置为 `0` 表示不限制。
-- 同一 bdev 映射出的多个 namespace 共用同一份限制。
 - 配置可以在运行时动态修改，但不会跨 `spdk_tgt` 重启保存。
 
 ## QoS 使能与配置
@@ -339,10 +338,10 @@ true
 字段含义：
 
 - `depth`：当前配置的 per-core 深度。
-- `total_inflight`：所有 poll group 上该盘当前持有 buffer 的在途请求总数。
-- `num_poll_groups`：实际处理过该盘 I/O 的 poll group 数量。
+- `total_inflight`：限流开启时，为所有 poll group 上该 bdev 当前占用 qdlimit 名额的请求总数，其中可能包含还在等待数据 buffer 的请求。限流关闭时，返回字符串 `"NA"`。
+- `num_poll_groups`：当前仍保留该 bdev 统计条目的 poll group 数量。
 
-正常情况下应满足：
+在 `depth` 大于 `0` 且配置稳定时，可使用以下关系判断限流效果：
 
 ```text
 total_inflight <= depth * num_poll_groups
@@ -363,6 +362,20 @@ total_inflight <= depth * num_poll_groups
 
 ```bash
 ./scripts/rpc.py nvmf_qdlimit_set_depth Nvme0n1 0
+./scripts/rpc.py nvmf_qdlimit_get_stats Nvme0n1
+```
+
+关闭限流后，新请求不再受 qdlimit 深度限制，也不计入 qdlimit 在途统计。
+`total_inflight` 显示为 JSON 字符串 `"NA"`，表示该统计项不适用。
+如果此前已有 4 个 poll group 为该 bdev 建立了统计条目，返回示例如下：
+
+```json
+{
+  "bdev_name": "Nvme0n1",
+  "depth": 0,
+  "total_inflight": "NA",
+  "num_poll_groups": 4
+}
 ```
 
 如果只希望限制部分后端盘，可以只对这些盘设置非零 depth，其他盘保持未配置或

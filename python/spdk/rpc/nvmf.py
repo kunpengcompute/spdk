@@ -636,8 +636,10 @@ def nvmf_qdlimit_get_depth(client, bdev_name):
 def nvmf_qdlimit_get_stats(client, bdev_name):
     """Get live qdlimit stats for a backing bdev.
 
-    Returns the configured depth, the total in-flight (buffer-holding) admitted requests
-    summed across all cores, and the number of poll groups qdlimit is active on.
+    Returns the configured depth, the number of requests holding a qdlimit slot
+    across all poll groups, and the number of live poll groups with an entry for
+    this bdev. When depth is zero, total_inflight is the string "NA" because
+    unlimited requests bypass qdlimit accounting.
     """
     params = {'bdev_name': bdev_name}
     return client.call('nvmf_qdlimit_get_stats', params)

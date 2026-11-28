@@ -2700,7 +2700,12 @@ rpc_nvmf_qdlimit_get_stats(struct spdk_jsonrpc_request *request,
 	spdk_json_write_object_begin(w);
 	spdk_json_write_named_string(w, "bdev_name", req.bdev_name);
 	spdk_json_write_named_uint32(w, "depth", depth);
-	spdk_json_write_named_uint32(w, "total_inflight", total_inflight);
+	if (depth == 0) {
+		/* Unlimited requests bypass qdlimit accounting. */
+		spdk_json_write_named_string(w, "total_inflight", "NA");
+	} else {
+		spdk_json_write_named_uint32(w, "total_inflight", total_inflight);
+	}
 	spdk_json_write_named_uint32(w, "num_poll_groups", num_poll_groups);
 	spdk_json_write_object_end(w);
 	spdk_jsonrpc_end_result(request, w);
