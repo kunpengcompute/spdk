@@ -14,7 +14,7 @@ qdlimit适用于需要隔离多块后端盘请求资源的NVMe-oF/RDMA场景。�
 
 NVMe-oF/RDMA transport的data buffer由多个连接和namespace共用。请求申请data buffer前，qdlimit根据该请求对应的后端bdev检查并发深度：未超过限制时继续申请buffer；达到限制时，请求进入该bdev的等待队列，待已有请求释放资源后再继续处理。
 
-qdlimit的配置对象是后端bdev，而不是NQN或namespace ID。同一bdev映射出的多个namespace共用同一份限制。`depth`表示每个实际处理该bdev I/O的Target poll core上允许的最大在途请求数，因此某块bdev的全局并发上限约为`depth × 实际处理该bdev I/O的poll group数量`。这是并发准入限制，不代表所有时刻都能达到该上限。
+qdlimit按后端bdev配置。`depth`表示每个实际处理该bdev I/O的Target poll core上允许的最大在途请求数，因此某块bdev的全局并发上限约为`depth × 实际处理该bdev I/O的poll group数量`。这是并发准入限制，不代表所有时刻都能达到该上限。
 
 ### 应用场景
 
@@ -188,7 +188,7 @@ sudo HUGEMEM=4096 ./scripts/setup.sh
 }
 ```
 
-其中`total_inflight`是所有poll group上该bdev当前持有buffer的在途请求总数，`num_poll_groups`是实际处理过该bdev I/O的poll group数量。正常情况下，统计值应不高于`depth × num_poll_groups`。统计由RPC线程聚合各poll group的实时计数，适合观察限流效果，不是严格同步的硬件计数器。
+限流开启时，`total_inflight`是所有poll group上该bdev当前占用qdlimit名额的请求总数，其中可能包含仍在等待数据buffer的请求。`num_poll_groups`是当前保留该bdev统计条目的poll group数量。当`depth`大于`0`且配置稳定时，可用`depth × num_poll_groups`作为并发上限来判断限流效果。
 
 ### 使用perf进行负载验证
 
@@ -215,6 +215,23 @@ sudo HUGEMEM=4096 ./scripts/setup.sh
 
 ```bash
 ./scripts/rpc.py nvmf_qdlimit_set_depth Nvme0n1 0
+```
+
+查询关闭限流后的统计：
+
+```bash
+./scripts/rpc.py nvmf_qdlimit_get_stats Nvme0n1
+```
+
+关闭限流后，新请求不再计入qdlimit在途统计，`total_inflight`返回字符串`"NA"`，表示该统计项不适用。如果此前已有4个poll group为该bdev建立了统计条目，返回示例如下：
+
+```json
+{
+  "bdev_name": "Nvme0n1",
+  "depth": 0,
+  "total_inflight": "NA",
+  "num_poll_groups": 4
+}
 ```
 
 ## 更多功能
