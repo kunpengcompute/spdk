@@ -37,7 +37,7 @@ qdlimit集成在SPDK的NVMe-oF/RDMA Target中，无需单独安装软件包。�
 
 ### 环境要求
 
-**硬件要求**
+**表1：硬件要求**
 
 | 硬件 | 要求 |
 | --- | --- |
@@ -45,7 +45,7 @@ qdlimit集成在SPDK的NVMe-oF/RDMA Target中，无需单独安装软件包。�
 | 存储 | 用于Target后端的NVMe设备。 |
 | NUMA | 建议网卡、NVMe设备和内存位于同一NUMA节点。 |
 
-**操作系统和软件要求**
+**表2：操作系统和软件要求**
 
 | 软件 | 要求 |
 | --- | --- |
@@ -76,22 +76,64 @@ git submodule update --init
 git branch --show-current
 ```
 
-最后一条命令应输出`dev_L0`。
+分支查询的预期回显如下。
+
+```text
+dev_L0
+```
 
 #### 方式二：在SPDK `v23.01.1`基线上应用patch
 
-先获取SPDK `v23.01.1`源码并进入源码根目录，将本仓库根目录中的`spdk_v23.01.1_dev_L0.patch`复制到该源码根目录。先检查patch是否适用于当前源码，再应用patch：
+以下命令在Linux的同一个终端中依次执行。
 
-```bash
-git clone https://gitcode.com/boostkit/spdk.git spdk-v23.01.1
-cd spdk-v23.01.1
-git checkout v23.01.1
-git submodule update --init
-git apply --check ./spdk_v23.01.1_dev_L0.patch
-git apply ./spdk_v23.01.1_dev_L0.patch
-```
+1. 在资料仓库的`master`分支根目录，导出当前提交的补丁，并与Git中保存的原文件核对SHA-256。补丁保存在临时目录中。
 
-如果`git apply --check`报告冲突或文件不匹配，请确认当前源码为未修改的`v23.01.1`基线，并确认使用的是完整patch。应用后可通过`git status --short`查看变更文件。
+   ```bash
+   patch_name=spdk_v23.01.1_dev_L0.patch
+   patch_dir=$(mktemp -d)
+   patch_file="$patch_dir/$patch_name"
+   git show "HEAD:$patch_name" > "$patch_file"
+   expected=$(git show "HEAD:$patch_name" | sha256sum | cut -d ' ' -f 1)
+   printf '%s  %s\n' "$expected" "$patch_file" | sha256sum --check
+   ```
+
+   回显中补丁路径后显示`OK`表示文件完整。若显示`FAILED`，请重新获取与当前资料版本配套的补丁。
+
+2. 在资料仓库的同级目录获取SPDK基线，确认工作区干净。
+
+   ```bash
+   cd ..
+   git clone --branch v23.01.1 --single-branch https://gitcode.com/boostkit/spdk.git spdk-v23.01.1
+   cd spdk-v23.01.1
+   git submodule update --init
+   git status --short
+   ```
+
+   此时`git status --short`应无输出。
+
+3. 检查补丁能否应用到当前源码。
+
+   ```bash
+   git apply --check "$patch_file"
+   echo $?
+   ```
+
+   `git apply --check`成功时通常无输出，随后`echo $?`显示`0`。若退出码非零，请根据报错核对基线版本和文件状态后重试。
+
+4. 检查通过后应用补丁，并查看变更。
+
+   ```bash
+   git apply "$patch_file" && git status --short --untracked-files=all
+   ```
+
+   回显示例（节选）：
+
+   ```text
+    M lib/nvmf/nvmf_rpc.c
+   ?? lib/nvmf/qdlimit.c
+   ```
+
+   第二列的`M`表示已有文件被修改，`??`表示新增文件尚未纳入Git跟踪。未变化的文件不会出现在列表中。
 
 ### 编译SPDK
 
@@ -109,14 +151,23 @@ make -j"$(nproc)"
 test -x ./build/bin/spdk_tgt && echo "spdk_tgt build success"
 ```
 
-如果使用PCIe NVMe设备作为后端，还需要按测试环境准备大页，并将计划交由SPDK管理的PCIe设备绑定到兼容驱动。操作前先检查设备状态；确认设备用途后再执行绑定：
+成功时回显如下。
+
+```text
+spdk_tgt build success
+```
+
+使用PCIe NVMe设备作为后端时，先查看设备地址和当前驱动，确认用于测试的NVMe设备。
 
 ```bash
 sudo ./scripts/setup.sh status
-sudo HUGEMEM=4096 ./scripts/setup.sh
 ```
 
-不要对承载系统盘或其他业务的设备执行绑定操作。
+确认设备未承载系统或业务数据后，准备4096 MiB大页内存并绑定测试设备。将示例PCI地址替换为上一步确认的地址。
+
+```bash
+sudo HUGEMEM=4096 PCI_ALLOWED=0000:5d:00.0 ./scripts/setup.sh
+```
 
 ## 使用特性
 
@@ -128,7 +179,7 @@ sudo HUGEMEM=4096 ./scripts/setup.sh
    ./build/bin/spdk_tgt -m 0xff
    ```
 
-2. 创建RDMA transport、后端NVMe bdev、subsystem、namespace和listener。请将PCIe地址、网卡IP和端口替换为实际值：
+2. 创建RDMA transport，挂载NVMe控制器以创建后端bdev，再配置subsystem、namespace和listener。请将PCIe地址、网卡IP和端口替换为实际值。
 
    ```bash
    ./scripts/rpc.py nvmf_create_transport -t RDMA -q 128 -m 127 -c 4096 -i 131072 -u 131072 -a 128 -n 480 -b 32
