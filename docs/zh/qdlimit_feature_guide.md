@@ -78,7 +78,7 @@ git branch --show-current
 
 分支查询的预期回显如下。
 
-```text
+```output
 dev_L0
 ```
 
@@ -128,7 +128,7 @@ dev_L0
 
    回显示例（节选）：
 
-   ```text
+   ```output
     M lib/nvmf/nvmf_rpc.c
    ?? lib/nvmf/qdlimit.c
    ```
@@ -153,7 +153,7 @@ test -x ./build/bin/spdk_tgt && echo "spdk_tgt build success"
 
 成功时回显如下。
 
-```text
+```output
 spdk_tgt build success
 ```
 
@@ -215,7 +215,7 @@ sudo HUGEMEM=4096 PCI_ALLOWED=0000:5d:00.0 ./scripts/setup.sh
 
 返回示例：
 
-```json
+```output
 {
   "bdev_name": "Nvme0n1",
   "depth": 16
@@ -230,7 +230,7 @@ sudo HUGEMEM=4096 PCI_ALLOWED=0000:5d:00.0 ./scripts/setup.sh
 
 返回示例：
 
-```json
+```output
 {
   "bdev_name": "Nvme0n1",
   "depth": 16,
@@ -276,7 +276,7 @@ sudo HUGEMEM=4096 PCI_ALLOWED=0000:5d:00.0 ./scripts/setup.sh
 
 关闭限流后，新请求不再计入qdlimit在途统计，`total_inflight`返回字符串`"NA"`，表示该统计项不适用。如果此前已有4个poll group为该bdev建立了统计条目，返回示例如下：
 
-```json
+```output
 {
   "bdev_name": "Nvme0n1",
   "depth": 0,
