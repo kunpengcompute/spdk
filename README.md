@@ -128,10 +128,3 @@ KAE使能SPDK的环境要求、KAE的安装方法以及SPDK的编译安装请参
 ## 贡献声明<a id="ZH-CN_TOPIC_0000002551828941"></a>
 
 欢迎大家为社区做贡献，如果使用过程中有任何问题/建议，或者需要反馈特性需求和bug报告，可以提交[Issues](https://gitcode.com/boostkit/community/blob/master/docs/contributor/issue-submit.md)联系我们，具体贡献方法可参考[贡献指南](https://gitcode.com/boostkit/community/blob/master/docs/contributor/contributing.md)。同时也欢迎大家在[讨论专区](https://gitcode.com/boostkit/community/discussions)展开讨论交流。感谢您的支持。
-
-## 修订记录
-
-| 文档版本 | 发布日期  | 修改说明 |
-| ------- | -------|----------|
-| 02 | 2026-11-23 | 增加qdlimit特性指南、版本说明书及`dev_L0` patch入口。|
-| 01 | 2024-06-30 | 第一次正式发布。|
