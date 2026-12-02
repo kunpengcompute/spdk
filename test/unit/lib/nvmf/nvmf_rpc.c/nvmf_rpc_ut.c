@@ -348,6 +348,22 @@ test_qdlimit_getters(void)
 }
 
 static void
+test_qdlimit_get_stats_disabled(void)
+{
+	struct spdk_json_val values[8];
+	char json[] = "{\"bdev_name\":\"disk0\"}";
+
+	ut_reset();
+	g_depth = 0;
+	SPDK_CU_ASSERT_FATAL(spdk_json_parse(json, strlen(json), values, SPDK_COUNTOF(values), NULL,
+					   SPDK_JSON_PARSE_FLAG_DECODE_IN_PLACE) > 0);
+	rpc_nvmf_qdlimit_get_stats(&g_request, values);
+	CU_ASSERT(g_request.error == 0);
+	CU_ASSERT_STRING_EQUAL(g_request.response,
+			       "{\"bdev_name\":\"disk0\",\"depth\":0,\"total_inflight\":\"NA\",\"num_poll_groups\":2}");
+}
+
+static void
 test_qdlimit_getters_unconfigured(void)
 {
 	spdk_rpc_method_handler handlers[] = {rpc_nvmf_qdlimit_get_depth, rpc_nvmf_qdlimit_get_stats};
@@ -382,6 +398,7 @@ main(int argc, char **argv)
 	CU_ADD_TEST(suite, test_qdlimit_set_depth);
 	CU_ADD_TEST(suite, test_qdlimit_set_depth_errors);
 	CU_ADD_TEST(suite, test_qdlimit_getters);
+	CU_ADD_TEST(suite, test_qdlimit_get_stats_disabled);
 	CU_ADD_TEST(suite, test_qdlimit_getters_unconfigured);
 	CU_basic_set_mode(CU_BRM_VERBOSE);
 	CU_basic_run_tests();
