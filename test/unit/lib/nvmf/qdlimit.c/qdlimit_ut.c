@@ -367,31 +367,14 @@ test_public_admit_and_release_mapping(void)
 	nvmf_qdlimit_release(&group, &req);
 	CU_ASSERT(ssd->inflight == 0);
 
-	/* Lost mapping paths must not leave the request marked as charged. */
-	req.qdlimit_charged = true;
+	/* Lose the mapping after charging a real slot. */
+	CU_ASSERT(nvmf_qdlimit_admit(&group, &req) == NVMF_QDLIMIT_ADMIT);
+	CU_ASSERT(ssd->inflight == 1);
 	req.qpair = NULL;
 	nvmf_qdlimit_release(&group, &req);
 	CU_ASSERT(!req.qdlimit_charged);
-	req.qpair = &qpair;
-	req.qdlimit_charged = true;
-	qpair.ctrlr = NULL;
-	nvmf_qdlimit_release(&group, &req);
-	CU_ASSERT(!req.qdlimit_charged);
-	qpair.ctrlr = &ctrlr;
-	ctrlr.subsys = NULL;
-	req.qdlimit_charged = true;
-	nvmf_qdlimit_release(&group, &req);
-	CU_ASSERT(!req.qdlimit_charged);
-	ctrlr.subsys = &subsys;
-	cmd.nvme_cmd.nsid = 2;
-	req.qdlimit_charged = true;
-	nvmf_qdlimit_release(&group, &req);
-	CU_ASSERT(!req.qdlimit_charged);
-	cmd.nvme_cmd.nsid = 1;
-	ns.bdev = NULL;
-	req.qdlimit_charged = true;
-	nvmf_qdlimit_release(&group, &req);
-	CU_ASSERT(!req.qdlimit_charged);
+	CU_ASSERT(req.qdlimit_bdev == NULL);
+	CU_ASSERT(ssd->inflight == 0);
 
 	nvmf_qdlimit_pg_fini(&group);
 	nvmf_qdlimit_config_cleanup();

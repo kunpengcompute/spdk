@@ -79,6 +79,7 @@ struct spdk_nvmf_request {
 	bool				data_from_pool;
 	bool				dif_enabled;
 	bool				qdlimit_charged; /* holds a qdlimit slot, released exactly once */
+	struct spdk_bdev		*qdlimit_bdev; /* bdev charged at admission */
 	void				*data;
 	union nvmf_h2c_msg		*cmd;
 	union nvmf_c2h_msg		*rsp;
