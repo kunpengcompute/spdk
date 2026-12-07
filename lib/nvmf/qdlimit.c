@@ -289,6 +289,7 @@ qdlimit_admit_bdev(struct spdk_nvmf_transport_poll_group *group,
 		return NVMF_QDLIMIT_THROTTLED;
 	}
 	s->inflight++;
+	req->qdlimit_bdev = bdev;
 	req->qdlimit_charged = true;
 	return NVMF_QDLIMIT_ADMIT;
 }
@@ -332,6 +333,7 @@ qdlimit_release_bdev(struct spdk_nvmf_transport_poll_group *group,
 		return;
 	}
 	req->qdlimit_charged = false;
+	req->qdlimit_bdev = NULL;
 
 	TAILQ_FOREACH(s, &ctx->ssds, link) {
 		if (s->bdev == bdev) {
@@ -366,22 +368,7 @@ qdlimit_release_bdev(struct spdk_nvmf_transport_poll_group *group,
 void
 nvmf_qdlimit_release(struct spdk_nvmf_transport_poll_group *group, struct spdk_nvmf_request *req)
 {
-	struct spdk_nvmf_ctrlr *ctrlr;
-	struct spdk_nvmf_ns *ns;
-
-	if (!req->qdlimit_charged) {
-		return;
-	}
-	if (req->qpair == NULL || (ctrlr = req->qpair->ctrlr) == NULL || ctrlr->subsys == NULL) {
-		req->qdlimit_charged = false;	/* lost the mapping; just clear to avoid leaks */
-		return;
-	}
-	ns = _nvmf_subsystem_get_ns(ctrlr->subsys, req->cmd->nvme_cmd.nsid);
-	if (ns == NULL || ns->bdev == NULL) {
-		req->qdlimit_charged = false;
-		return;
-	}
-	qdlimit_release_bdev(group, req, ns->bdev);
+	qdlimit_release_bdev(group, req, req->qdlimit_bdev);
 }
 
 /* Remove req from a per-SSD wait queue if it is currently parked there. Returns true if it
