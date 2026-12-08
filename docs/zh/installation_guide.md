@@ -44,6 +44,7 @@ License申请和安装操作请参见《[华为服务器 iBMC 许可证 使用�
 2. 在`/home`目录下拉取KAE2.0代码。
 
     ```sh
+    cd /home
     git clone https://gitcode.com/boostkit/KAE.git -b kae2
     ```
 
@@ -89,8 +90,9 @@ sh env-check.sh
     ```sh
     cd spdk
     git checkout 1f0dd58a43b5bc8118b123eca1b07781b052293d
-    wget https://gitcode.com/boostkit/spdk/blob/master/spdk-21.01.1-for-KAE.patch
-    git apply spdk-21.01.1-for-KAE.patch
+    git clone -b master https://gitcode.com/boostkit/spdk.git spdk_patch
+    git apply spdk_patch/spdk-21.01.1-for-KAE.patch --check
+    git apply spdk_patch/spdk-21.01.1-for-KAE.patch
     ```
    
 4. 加载dpdk、isal等模块。
@@ -99,48 +101,52 @@ sh env-check.sh
     git submodule update --init
     ```
 
-5. 安装SPDK所需要的依赖。
+5. 安装SPDK所需的依赖。
 
-    ```sh
-    ./scripts/pkgdep.sh
-    ```
+   1. 如果使用openEuler，先编辑 `scripts/pkgdep.sh`，找到以下代码：
 
-    >![](public_sys-resources/icon-note.gif) **说明：** 
-    >
-    >pkgdep.sh中没有适配openEuler系统，需要手动添加命令适配openEuler系统，打开pkgdep.sh，找到如下命令行：
-    >
-    >```shell
-    >if [[ ${ID,,} == *"suse"* ]]; then
-    >        ID="sles"
-    >fi
-    >```
-    >
-    >随后在命令行下方添加如下命令：
-    >
-    >```shell
-    >if [[ ${ID,,} == *"openeuler"* ]]; then
-    >        ID="rhel"
-    >fi
-    >```
+      ```bash
+      if [[ ${ID,,} == *"suse"* ]]; then
+              ID="sles"
+      fi
+      ```
+
+      在这段代码之后添加以下判断：
+
+      ```bash
+      if [[ ${ID,,} == *"openeuler"* ]]; then
+              ID="rhel"
+      fi
+      ```
+
+   2. 保存脚本后，在SPDK源码根目录运行：
+
+      ```sh
+      ./scripts/pkgdep.sh
+      ```
 
 6. 配置编译选项。
 
-    ```sh
-    ./configure --with-crypto --with-reduce --with-ksal --with-crypto_openssl
-    ```
+   1. 如果启用加解密模块（`--with-crypto` 和 `--with-crypto_openssl`），从[发布页面](https://gitcode.com/boostkit/spdk/releases/spdk21.01.1-for-KAE)获取 `0001-fix-openssl-engine-double-free-bug.patch` 和 `spdk_v21.01.1_dpdk_compress_kae.patch`，将它们放入 `spdk/dpdk` 目录。在SPDK源码根目录运行以下命令。补丁在 `dpdk` 目录内应用，命令结束后当前目录仍为SPDK源码根目录。
 
-    >![](public_sys-resources/icon-note.gif) **说明：** 
-    >
-    > 1. `./configure`是执行配置编译选项功能，如`--with-ksal`为加载ksal模块， `--with-crypto`、`--with-crypto_openssl`为加载加解密模块， `--with-reduce`为加载解压缩模块。详细配置可通过执行`./configure  -h`查看。
-    > 2. `--with-reduce`是加载解压缩模块，如果要加载该模块，需要配置环境变量`export CFLAGS="-DZLIB\_MEM\_SIMU\_PMEM"`。
-    > 3. `--with-crypto`、`--with-crypto_openssl`是加载加解密模块，如果需要加载该模块，需要合入两个补丁。单击[获取链接](https://gitcode.com/boostkit/spdk/releases/spdk21.01.1-for-KAE)获取补丁`0001-fix-openssl-engine-double-free-bug.patch`、`spdk_v21.01.1_dpdk_compress_kae.patch`放置在`spdk/dpdk`目录下，执行如下命令即可。
-    >
-    >    ```sh
-    >    patch -p1 < 0001-fix-openssl-engine-double-free-bug.patch
-    >     patch -p1 < spdk_v21.01.1_dpdk_compress_kae.patch
-    >    ```
-    >
-    > 4. `--with-ksal`是加载ksal算法模块，KSAL是华为自研的高性能crc算法，对外闭源，采取动态库的形式集成，因此需要先[安装KSAL算法包](https://www.hikunpeng.com/document/detail/zh/kunpengaccel/storage/ksal/kunpengksal_16_0007.html)，加载KSAL动态库才能正常配置与编译，执行编译操作，单击[下载rpm包](https://www.hikunpeng.com/boostkit/download?version=24.0.RC5)。
+      ```sh
+      (
+          cd dpdk &&
+          patch -p1 < 0001-fix-openssl-engine-double-free-bug.patch &&
+          patch -p1 < spdk_v21.01.1_dpdk_compress_kae.patch
+      )
+      ```
+
+   2. 如果启用KSAL（`--with-ksal`），先[安装KSAL算法包](https://www.hikunpeng.com/document/detail/zh/kunpengaccel/storage/ksal/kunpengksal_16_0007.html)，使配置和编译过程能够找到KSAL动态库。可在[下载页面](https://www.hikunpeng.com/boostkit/download?version=24.0.RC5)获取RPM包。
+
+   3. 完成所选模块的准备工作后，在SPDK源码根目录运行配置命令。以下配置启用解压缩模块（`--with-reduce`），因此在运行 `./configure` 前先设置环境变量。
+
+      ```sh
+      export CFLAGS="-DZLIB_MEM_SIMU_PMEM"
+      ./configure --with-crypto --with-reduce --with-ksal --with-crypto_openssl
+      ```
+
+      可运行 `./configure -h` 查看其他编译选项。
 
 7. <a id="000001"></a>执行编译操作。
 

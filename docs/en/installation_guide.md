@@ -44,6 +44,7 @@ For details about how to install OpenSSL, see [Installing OpenSSL](https://www.h
 2. Obtain the KAE 2.0 code from the `/home` directory.
 
     ```sh
+    cd /home
     git clone https://gitcode.com/boostkit/KAE.git -b kae2
     ```
 
@@ -89,8 +90,9 @@ After KAE is installed, compile SPDK. You do not need to install SPDK. Just comp
     ```sh
     cd spdk
     git checkout 1f0dd58a43b5bc8118b123eca1b07781b052293d
-    wget https://gitcode.com/boostkit/spdk/blob/master/spdk-21.01.1-for-KAE.patch
-    git apply spdk-21.01.1-for-KAE.patch
+    git clone -b master https://gitcode.com/boostkit/spdk.git spdk_patch
+    git apply spdk_patch/spdk-21.01.1-for-KAE.patch --check
+    git apply spdk_patch/spdk-21.01.1-for-KAE.patch
     ```
    
 4. Load the DPDK and isal modules.
@@ -99,48 +101,52 @@ After KAE is installed, compile SPDK. You do not need to install SPDK. Just comp
     git submodule update --init
     ```
 
-5. Install the SPDK dependency.
+5. Install the SPDK dependencies.
 
-    ```sh
-    ./scripts/pkgdep.sh
-    ```
+   1. On openEuler, edit `scripts/pkgdep.sh` and find the following code:
 
-    >![](public_sys-resources/icon-note.gif) **NOTE**
-    >
-    >The **pkgdep.sh** script does not adapt to the openEuler system. You need to manually add commands to adapt to the openEuler system. Open the **pkgdep.sh** script and find the following commands:
-    >
-    >```shell
-    >if [[ ${ID,,} == *"suse"* ]]; then
-    >        ID="sles"
-    >fi
-    >```
-    >
-    >Add the following commands at the bottom of the CLI:
-    >
-    >```shell
-    >if [[ ${ID,,} == *"openeuler"* ]]; then
-    >        ID="rhel"
-    >fi
-    >```
+      ```bash
+      if [[ ${ID,,} == *"suse"* ]]; then
+              ID="sles"
+      fi
+      ```
 
-6. Configure compilation options.
+      Add the following check immediately after that block:
 
-    ```sh
-    ./configure --with-crypto --with-reduce --with-ksal --with-crypto_openssl
-    ```
+      ```bash
+      if [[ ${ID,,} == *"openeuler"* ]]; then
+              ID="rhel"
+      fi
+      ```
 
-    >![](public_sys-resources/icon-note.gif) **NOTE**
-    >
-    > 1. The `./configure` command is used for configuration and compilation. For example, `--with-ksal` is used to load the KSAL module, `--with-crypto` and `--with-crypto_openssl` are used to load the encryption/decryption module, and `--with-reduce` is used to load the decompression module. You can run the `./configure -h` command to view the detailed configuration.
-    > 2. `--with-reduce` is used to load the decompression module. To load this module, you need to configure the environment variable `export CFLAGS="-DZLIB\_MEM\_SIMU\_PMEM"`.
-    > 3. `--with-crypto` and `--with-crypto_openssl` are used to load the encryption/decryption module. To load this module, you need to integrate two patches. [Obtain patches](https://gitcode.com/boostkit/spdk/releases/spdk21.01.1-for-KAE) `0001-fix-openssl-engine-double-free-bug.patch` and `spdk_v21.01.1_dpdk_compress_kae.patch`. Place them in the `spdk/dpdk` directory and run the following commands:
-    >
-    >    ```sh
-    >    patch -p1 < 0001-fix-openssl-engine-double-free-bug.patch
-    >     patch -p1 < spdk_v21.01.1_dpdk_compress_kae.patch
-    >    ```
-    >
-    > 4. The `--with-ksal` command is used to load the KSAL algorithm module. KSAL is a Huawei-developed high-performance CRC algorithm and is closed source externally. It is integrated as a dynamic library. Therefore, you need to [install the KSAL algorithm package](https://www.hikunpeng.com/document/detail/en/kunpengaccel/storage/ksal/kunpengksal_16_0007.html) and load the KSAL dynamic library before configuration and compilation. To perform the compilation, you need to [download the RPM package](https://www.hikunpeng.com/boostkit/download?version=24.0.RC5).
+   2. Save the script and run the following command from the SPDK source root:
+
+      ```sh
+      ./scripts/pkgdep.sh
+      ```
+
+6. Configure the build.
+
+   1. If you enable encryption and decryption (`--with-crypto` and `--with-crypto_openssl`), obtain `0001-fix-openssl-engine-double-free-bug.patch` and `spdk_v21.01.1_dpdk_compress_kae.patch` from the [release page](https://gitcode.com/boostkit/spdk/releases/spdk21.01.1-for-KAE). Place both files in `spdk/dpdk`. Run the following commands from the SPDK source root. The subshell applies the patches in `dpdk` and leaves your shell in the SPDK source root.
+
+      ```sh
+      (
+          cd dpdk &&
+          patch -p1 < 0001-fix-openssl-engine-double-free-bug.patch &&
+          patch -p1 < spdk_v21.01.1_dpdk_compress_kae.patch
+      )
+      ```
+
+   2. If you enable KSAL (`--with-ksal`), [install the KSAL package](https://www.hikunpeng.com/document/detail/en/kunpengaccel/storage/ksal/kunpengksal_16_0007.html) so that configuration and compilation can find the KSAL shared library. Get the RPM package from the [download page](https://www.hikunpeng.com/boostkit/download?version=24.0.RC5).
+
+   3. After preparing the modules you selected, run the configuration command from the SPDK source root. This example enables the decompression module (`--with-reduce`), so set the environment variable before running `./configure`.
+
+      ```sh
+      export CFLAGS="-DZLIB_MEM_SIMU_PMEM"
+      ./configure --with-crypto --with-reduce --with-ksal --with-crypto_openssl
+      ```
+
+      Run `./configure -h` to see other build options.
 
 7. <a id="000001"></a>Perform the compilation.
 
