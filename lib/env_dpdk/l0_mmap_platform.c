@@ -17,10 +17,6 @@
 #define L0_ALIGN (2UL * 1024UL * 1024UL)
 #define L0_RETRY_MAX 5
 
-#ifndef MAP_FIXED_NOREPLACE
-#define MAP_FIXED_NOREPLACE MAP_FIXED
-#endif
-
 static inline uintptr_t
 align_up_uintptr(uintptr_t value, uintptr_t align)
 {
