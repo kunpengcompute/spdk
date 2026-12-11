@@ -4861,18 +4861,19 @@ index dd45a80ad..9d7e726b1 100644
   * \brief Set the global hooks for the RDMA transport, if necessary.
   *
 diff --git a/include/spdk/nvmf_transport.h b/include/spdk/nvmf_transport.h
-index 9098357dd..f37180763 100644
+index 9098357dd..ce2a54452 100644
 --- a/include/spdk/nvmf_transport.h
 +++ b/include/spdk/nvmf_transport.h
-@@ -78,6 +78,7 @@ struct spdk_nvmf_request {
+@@ -78,6 +78,8 @@ struct spdk_nvmf_request {
  	uint8_t				xfer; /* type enum spdk_nvme_data_transfer */
  	bool				data_from_pool;
  	bool				dif_enabled;
 +	bool				qdlimit_charged; /* holds a qdlimit slot, released exactly once */
++	struct spdk_bdev		*qdlimit_bdev; /* bdev charged at admission */
  	void				*data;
  	union nvmf_h2c_msg		*cmd;
  	union nvmf_c2h_msg		*rsp;
-@@ -92,6 +93,8 @@ struct spdk_nvmf_request {
+@@ -92,6 +94,8 @@ struct spdk_nvmf_request {
  	struct spdk_nvmf_dif_info	dif;
  
  	struct spdk_bdev_io_wait_entry	bdev_io_wait;
@@ -4881,7 +4882,7 @@ index 9098357dd..f37180763 100644
  	spdk_nvmf_nvme_passthru_cmd_cb	cmd_cb_fn;
  	struct spdk_nvmf_request	*first_fused_req;
  	struct spdk_nvmf_request	*req_to_abort;
-@@ -140,6 +143,7 @@ struct spdk_nvmf_transport_poll_group {
+@@ -140,6 +144,7 @@ struct spdk_nvmf_transport_poll_group {
  	struct spdk_nvmf_transport					*transport;
  	/* Requests that are waiting to obtain a data buffer */
  	STAILQ_HEAD(, spdk_nvmf_request)				pending_buf_queue;
@@ -4889,7 +4890,7 @@ index 9098357dd..f37180763 100644
  	STAILQ_HEAD(, spdk_nvmf_transport_pg_cache_buf)			buf_cache;
  	uint32_t							buf_cache_count;
  	uint32_t							buf_cache_size;
-@@ -356,6 +360,16 @@ struct spdk_nvmf_transport_ops {
+@@ -356,6 +361,16 @@ struct spdk_nvmf_transport_ops {
  	 */
  	int (*req_complete)(struct spdk_nvmf_request *req);
  
@@ -4906,7 +4907,7 @@ index 9098357dd..f37180763 100644
  	/*
  	 * Deinitialize a connection.
  	 */
-@@ -395,6 +409,11 @@ struct spdk_nvmf_transport_ops {
+@@ -395,6 +410,11 @@ struct spdk_nvmf_transport_ops {
  	 */
  	void (*poll_group_dump_stat)(struct spdk_nvmf_transport_poll_group *group,
  				     struct spdk_json_write_ctx *w);
@@ -4968,7 +4969,7 @@ index 32d5f0a7e..51035a48c 100644
  C_SRCS += pci_event.c sigbus_handler.c pci_dpdk.c
  C_SRCS += pci_dpdk_2207.c pci_dpdk_2211.c
 diff --git a/lib/env_dpdk/env.c b/lib/env_dpdk/env.c
-index b6b8135b8..072683d95 100644
+index b6b8135b8..a537168bb 100644
 --- a/lib/env_dpdk/env.c
 +++ b/lib/env_dpdk/env.c
 @@ -10,6 +10,8 @@
@@ -5137,7 +5138,7 @@ index b6b8135b8..072683d95 100644
  }
  
  
-@@ -227,64 +350,260 @@ spdk_mempool_create(const char *name, size_t count,
+@@ -227,64 +350,268 @@ spdk_mempool_create(const char *name, size_t count,
  					NULL, NULL);
  }
  
@@ -5318,7 +5319,11 @@ index b6b8135b8..072683d95 100644
 +
 +	l0_mp = mempool_to_l0(mp);
 +	pthread_mutex_lock(&l0_mp->mutex);
-+	assert(l0_mp->free_count < l0_mp->count);
++	if (l0_mp->free_count >= l0_mp->count) {
++		pthread_mutex_unlock(&l0_mp->mutex);
++		SPDK_ERRLOG("mempool %s is full, a returned object was dropped\n", mp->name);
++		return;
++	}
 +	l0_mp->free_list[l0_mp->free_count++] = ele;
 +	pthread_mutex_unlock(&l0_mp->mutex);
  }
@@ -5337,7 +5342,11 @@ index b6b8135b8..072683d95 100644
 +
 +	l0_mp = mempool_to_l0(mp);
 +	pthread_mutex_lock(&l0_mp->mutex);
-+	assert(l0_mp->free_count + count <= l0_mp->count);
++	if (count > l0_mp->count - l0_mp->free_count) {
++		pthread_mutex_unlock(&l0_mp->mutex);
++		SPDK_ERRLOG("mempool %s: refused to take back %zu objects\n", mp->name, count);
++		return;
++	}
 +	for (i = 0; i < count; i++) {
 +		l0_mp->free_list[l0_mp->free_count++] = ele_arr[i];
 +	}
@@ -5409,7 +5418,7 @@ index b6b8135b8..072683d95 100644
  	spdk_mempool_mem_cb_t *user_cb;
  	void *user_arg;
  };
-@@ -295,7 +614,8 @@ mempool_mem_iter_remap(struct rte_mempool *mp, void *opaque, struct rte_mempool_
+@@ -295,7 +622,8 @@ mempool_mem_iter_remap(struct rte_mempool *mp, void *opaque, struct rte_mempool_
  {
  	struct env_mempool_mem_iter_ctx *ctx = opaque;
  
@@ -5419,7 +5428,7 @@ index b6b8135b8..072683d95 100644
  		     mem_idx);
  }
  
-@@ -304,17 +624,31 @@ spdk_mempool_mem_iter(struct spdk_mempool *mp, spdk_mempool_mem_cb_t mem_cb,
+@@ -304,17 +632,31 @@ spdk_mempool_mem_iter(struct spdk_mempool *mp, spdk_mempool_mem_cb_t mem_cb,
  		      void *mem_cb_arg)
  {
  	struct env_mempool_mem_iter_ctx ctx = {
@@ -5455,10 +5464,10 @@ index b6b8135b8..072683d95 100644
  bool
 diff --git a/lib/env_dpdk/l0.c b/lib/env_dpdk/l0.c
 new file mode 100644
-index 000000000..2fb77c263
+index 000000000..c3cbe104b
 --- /dev/null
 +++ b/lib/env_dpdk/l0.c
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,253 @@
 +/*   SPDX-License-Identifier: BSD-3-Clause
 + *   Copyright (C) 2026.
 + *   All rights reserved.
@@ -5583,8 +5592,6 @@ index 000000000..2fb77c263
 +		return NULL;
 +	}
 +
-+	memset(vaddr, 0, len);
-+
 +	phys_addr = vtop((unsigned long long)(uintptr_t)vaddr);
 +	if (phys_addr == SPDK_VTOPHYS_ERROR) {
 +		SPDK_ERRLOG("vtop(%p) failed for L0 region\n", vaddr);
@@ -5628,8 +5635,6 @@ index 000000000..2fb77c263
 +	TAILQ_INSERT_TAIL(&g_l0_regions, region, link);
 +	pthread_mutex_unlock(&g_l0_mutex);
 +
-+	SPDK_NOTICELOG("Allocated L0 region %s vaddr=%p phys=0x%" PRIx64 " len=%zu\n",
-+		       region->name, region->vaddr, region->phys_addr, region->len);
 +	return region;
 +}
 +
@@ -6316,10 +6321,10 @@ index ce7b299bf..0b2faa4a6 100644
 +SPDK_RPC_REGISTER("nvmf_qdlimit_get_stats", rpc_nvmf_qdlimit_get_stats, SPDK_RPC_RUNTIME)
 diff --git a/lib/nvmf/qdlimit.c b/lib/nvmf/qdlimit.c
 new file mode 100644
-index 000000000..409c256f2
+index 000000000..ca0a9fbcb
 --- /dev/null
 +++ b/lib/nvmf/qdlimit.c
-@@ -0,0 +1,435 @@
+@@ -0,0 +1,422 @@
 +/*   SPDX-License-Identifier: BSD-3-Clause
 + *   Copyright (C) 2026 Intel Corporation. All rights reserved.
 + */
@@ -6611,6 +6616,7 @@ index 000000000..409c256f2
 +		return NVMF_QDLIMIT_THROTTLED;
 +	}
 +	s->inflight++;
++	req->qdlimit_bdev = bdev;
 +	req->qdlimit_charged = true;
 +	return NVMF_QDLIMIT_ADMIT;
 +}
@@ -6654,6 +6660,7 @@ index 000000000..409c256f2
 +		return;
 +	}
 +	req->qdlimit_charged = false;
++	req->qdlimit_bdev = NULL;
 +
 +	TAILQ_FOREACH(s, &ctx->ssds, link) {
 +		if (s->bdev == bdev) {
@@ -6688,22 +6695,7 @@ index 000000000..409c256f2
 +void
 +nvmf_qdlimit_release(struct spdk_nvmf_transport_poll_group *group, struct spdk_nvmf_request *req)
 +{
-+	struct spdk_nvmf_ctrlr *ctrlr;
-+	struct spdk_nvmf_ns *ns;
-+
-+	if (!req->qdlimit_charged) {
-+		return;
-+	}
-+	if (req->qpair == NULL || (ctrlr = req->qpair->ctrlr) == NULL || ctrlr->subsys == NULL) {
-+		req->qdlimit_charged = false;	/* lost the mapping; just clear to avoid leaks */
-+		return;
-+	}
-+	ns = _nvmf_subsystem_get_ns(ctrlr->subsys, req->cmd->nvme_cmd.nsid);
-+	if (ns == NULL || ns->bdev == NULL) {
-+		req->qdlimit_charged = false;
-+		return;
-+	}
-+	qdlimit_release_bdev(group, req, ns->bdev);
++	qdlimit_release_bdev(group, req, req->qdlimit_bdev);
 +}
 +
 +/* Remove req from a per-SSD wait queue if it is currently parked there. Returns true if it
@@ -10054,10 +10046,10 @@ index 000000000..67abfa246
 +include $(SPDK_ROOT_DIR)/mk/spdk.unittest.mk
 diff --git a/test/unit/lib/env_dpdk/l0.c/l0_ut.c b/test/unit/lib/env_dpdk/l0.c/l0_ut.c
 new file mode 100644
-index 000000000..804fd274e
+index 000000000..086e2f45e
 --- /dev/null
 +++ b/test/unit/lib/env_dpdk/l0.c/l0_ut.c
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,315 @@
 +/* SPDX-License-Identifier: BSD-3-Clause */
 +
 +#include "spdk_cunit.h"
@@ -10286,7 +10278,6 @@ index 000000000..804fd274e
 +{
 +	struct spdk_l0_region *region, *found = NULL;
 +	uint64_t offset = UINT64_MAX, size = 0;
-+	unsigned char zero[sizeof(g_buffer)] = {};
 +
 +	reset_mocks();
 +	MOCK_SET(get_l0_fd, -1);
@@ -10298,7 +10289,6 @@ index 000000000..804fd274e
 +	CU_ASSERT(spdk_l0_region_len(region) == sizeof(g_buffer));
 +	CU_ASSERT(spdk_l0_region_phys(region) == 0x10000000ULL);
 +	CU_ASSERT(spdk_l0_region_fd(region) == 42);
-+	CU_ASSERT(memcmp(g_buffer, zero, sizeof(g_buffer)) == 0);
 +	CU_ASSERT(g_register_count == 1);
 +	CU_ASSERT_PTR_NULL(spdk_l0_region_create("second", sizeof(g_buffer)));
 +	CU_ASSERT(errno == EBUSY);
@@ -11696,10 +11686,10 @@ index 000000000..a00a03e71
 +include $(SPDK_ROOT_DIR)/mk/spdk.unittest.mk
 diff --git a/test/unit/lib/nvmf/qdlimit.c/qdlimit_ut.c b/test/unit/lib/nvmf/qdlimit.c/qdlimit_ut.c
 new file mode 100644
-index 000000000..08623d70a
+index 000000000..791df03cd
 --- /dev/null
 +++ b/test/unit/lib/nvmf/qdlimit.c/qdlimit_ut.c
-@@ -0,0 +1,458 @@
+@@ -0,0 +1,441 @@
 +/*   SPDX-License-Identifier: BSD-3-Clause
 + *   Copyright (C) 2026 Intel Corporation. All rights reserved.
 + */
@@ -12069,31 +12059,14 @@ index 000000000..08623d70a
 +	nvmf_qdlimit_release(&group, &req);
 +	CU_ASSERT(ssd->inflight == 0);
 +
-+	/* Lost mapping paths must not leave the request marked as charged. */
-+	req.qdlimit_charged = true;
++	/* Lose the mapping after charging a real slot. */
++	CU_ASSERT(nvmf_qdlimit_admit(&group, &req) == NVMF_QDLIMIT_ADMIT);
++	CU_ASSERT(ssd->inflight == 1);
 +	req.qpair = NULL;
 +	nvmf_qdlimit_release(&group, &req);
 +	CU_ASSERT(!req.qdlimit_charged);
-+	req.qpair = &qpair;
-+	req.qdlimit_charged = true;
-+	qpair.ctrlr = NULL;
-+	nvmf_qdlimit_release(&group, &req);
-+	CU_ASSERT(!req.qdlimit_charged);
-+	qpair.ctrlr = &ctrlr;
-+	ctrlr.subsys = NULL;
-+	req.qdlimit_charged = true;
-+	nvmf_qdlimit_release(&group, &req);
-+	CU_ASSERT(!req.qdlimit_charged);
-+	ctrlr.subsys = &subsys;
-+	cmd.nvme_cmd.nsid = 2;
-+	req.qdlimit_charged = true;
-+	nvmf_qdlimit_release(&group, &req);
-+	CU_ASSERT(!req.qdlimit_charged);
-+	cmd.nvme_cmd.nsid = 1;
-+	ns.bdev = NULL;
-+	req.qdlimit_charged = true;
-+	nvmf_qdlimit_release(&group, &req);
-+	CU_ASSERT(!req.qdlimit_charged);
++	CU_ASSERT(req.qdlimit_bdev == NULL);
++	CU_ASSERT(ssd->inflight == 0);
 +
 +	nvmf_qdlimit_pg_fini(&group);
 +	nvmf_qdlimit_config_cleanup();
