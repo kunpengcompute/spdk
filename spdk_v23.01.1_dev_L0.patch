@@ -5723,10 +5723,10 @@ index 000000000..c3cbe104b
 +}
 diff --git a/lib/env_dpdk/l0_mmap_platform.c b/lib/env_dpdk/l0_mmap_platform.c
 new file mode 100644
-index 000000000..2069aa918
+index 000000000..39ed7d432
 --- /dev/null
 +++ b/lib/env_dpdk/l0_mmap_platform.c
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,126 @@
 +/*   SPDX-License-Identifier: BSD-3-Clause
 + *   Copyright (C) 2026.
 + *   All rights reserved.
@@ -5745,10 +5745,6 @@ index 000000000..2069aa918
 +#define L0_DEV "/dev/hisi_l0"
 +#define L0_ALIGN (2UL * 1024UL * 1024UL)
 +#define L0_RETRY_MAX 5
-+
-+#ifndef MAP_FIXED_NOREPLACE
-+#define MAP_FIXED_NOREPLACE MAP_FIXED
-+#endif
 +
 +static inline uintptr_t
 +align_up_uintptr(uintptr_t value, uintptr_t align)
