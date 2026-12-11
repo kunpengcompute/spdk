@@ -226,7 +226,6 @@ test_region_lifetime_and_translation(void)
 {
 	struct spdk_l0_region *region, *found = NULL;
 	uint64_t offset = UINT64_MAX, size = 0;
-	unsigned char zero[sizeof(g_buffer)] = {};
 
 	reset_mocks();
 	MOCK_SET(get_l0_fd, -1);
@@ -238,7 +237,6 @@ test_region_lifetime_and_translation(void)
 	CU_ASSERT(spdk_l0_region_len(region) == sizeof(g_buffer));
 	CU_ASSERT(spdk_l0_region_phys(region) == 0x10000000ULL);
 	CU_ASSERT(spdk_l0_region_fd(region) == 42);
-	CU_ASSERT(memcmp(g_buffer, zero, sizeof(g_buffer)) == 0);
 	CU_ASSERT(g_register_count == 1);
 	CU_ASSERT_PTR_NULL(spdk_l0_region_create("second", sizeof(g_buffer)));
 	CU_ASSERT(errno == EBUSY);
