@@ -63,7 +63,7 @@ SPDK整体上从上到下分为应用协议层、存储服务层、块存储设�
 │       ├── public_sys-resources      # 中文公共资源目录
 │       ├── installation_guide.md     # SPDK KAE加速安装指南
 │       ├── user_guide.md             # SPDK KAE加速用户指南
-│       ├── release_notes.md          # KAE版本说明
+│       ├── release_notes.md          # KAE版本说明书
 │       ├── qdlimit_feature_guide.md  # qdlimit特性指南
 │       └── qdlimit_release_notes.md  # qdlimit版本说明
 ├── spdk-21.01.1-for-KAE.patch        # SPDK使能KAE补丁文件
