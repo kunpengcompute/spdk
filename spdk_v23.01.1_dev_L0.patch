@@ -1,6 +1,6 @@
 diff --git a/doc/l0_enablement.md b/doc/l0_enablement.md
 new file mode 100644
-index 000000000..ef5331871
+index 000000000..57e54d694
 --- /dev/null
 +++ b/doc/l0_enablement.md
 @@ -0,0 +1,746 @@
@@ -48,15 +48,17 @@ index 000000000..ef5331871
 +
 +## 编译 SPDK
 +
-+使用 L0 时，Linux 系统头文件 `<sys/mman.h>` 必须提供 `MAP_FIXED_NOREPLACE`，
-+运行内核也需要支持该标志。编译前可执行以下命令检查头文件。
-+
-+```bash
-+printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
-+    grep -w MAP_FIXED_NOREPLACE
-+```
-+
-+如果没有输出，请检查编译工具链和系统开发头文件。请勿将该标志替换为 `MAP_FIXED`。
++> **说明：**
++>
++> 使用 L0 时，Linux 系统头文件 `<sys/mman.h>` 必须提供 `MAP_FIXED_NOREPLACE`，
++> 运行内核也需要支持该标志。编译前可执行以下命令检查头文件。
++>
++> ```bash
++> printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
++>     grep -w MAP_FIXED_NOREPLACE
++> ```
++>
++> 如果没有输出，请检查编译工具链和系统开发头文件。请勿将该标志替换为 `MAP_FIXED`。
 +
 +如果当前源码已应用 L0 补丁，请直接执行[编译并准备 NVMe 设备](#编译并准备-nvme-设备)中的步骤。
 +如需重新获取源码，请根据测试目的选择以下一种方式。
@@ -609,11 +611,9 @@ index 000000000..ef5331871
 +
 +### 对比结果
 +
-+以未启用 L0 时的总写带宽为基准，两次测量使用相同的带宽单位。
-+
-+带宽变化率 =（启用 L0 后的带宽 − 基准带宽）÷ 基准带宽 × 100%。
-+
-+测试结束后，停止本次测试启动的后台任务和 Target，退出加入后台分组的终端。
++- 以未启用 L0 时的总写带宽为基准，两次测量使用相同的带宽单位。
++- 带宽变化率 =（启用 L0 后的带宽 − 基准带宽）÷ 基准带宽 × 100%。
++- 测试结束后，停止本次测试启动的后台任务和 Target，退出加入后台分组的终端。
 +
 +## L0 内存申请基本函数说明
 +

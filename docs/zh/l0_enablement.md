@@ -17,9 +17,11 @@
 
 ## 使能前后方案对比
 
-下图对比了相同网络流量下，KVC 存储节点的网卡和 SSD 通过 DMA 读写数据的路径。
+在相同网络流量下，KVC 存储节点的网卡和 SSD 读写数据的方式如图 1 DMA 数据路径对比所示。
 左图中，网卡和 SSD 都访问 DDR。在图示的混合读写场景中，两者合计占用的 DDR 带宽为网络带宽的 4 倍。
 右图中，同时启用 io stash 和 L0 后，网卡和 SSD 通过 L3 缓存交换数据，缓存命中时可减少对 DDR 的访问。
+
+图 1 DMA 数据路径对比
 
 ![启用 io stash 和 L0 前后的 DMA 数据路径对比](figures/iostash_enablement_comparison.png)
 
@@ -41,15 +43,17 @@
 
 ## 编译 SPDK
 
-使用 L0 时，Linux 系统头文件 `<sys/mman.h>` 必须提供 `MAP_FIXED_NOREPLACE`，
-运行内核也需要支持该标志。编译前可执行以下命令检查头文件。
-
-```bash
-printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
-    grep -w MAP_FIXED_NOREPLACE
-```
-
-如果没有输出，请检查编译工具链和系统开发头文件。请勿将该标志替换为 `MAP_FIXED`。
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> 使用 L0 时，Linux 系统头文件 `<sys/mman.h>` 必须提供 `MAP_FIXED_NOREPLACE`，
+> 运行内核也需要支持该标志。编译前可执行以下命令检查头文件。
+>
+> ```bash
+> printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
+>     grep -w MAP_FIXED_NOREPLACE
+> ```
+>
+> 如果没有输出，请检查编译工具链和系统开发头文件。请勿将该标志替换为 `MAP_FIXED`。
 
 根据测试目的选择一种方式获取源码。
 
@@ -601,11 +605,9 @@ SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK
 
 ### 对比结果
 
-以未启用 L0 时的总写带宽为基准，两次测量使用相同的带宽单位。
-
-带宽变化率 =（启用 L0 后的带宽 − 基准带宽）÷ 基准带宽 × 100%。
-
-测试结束后，停止本次测试启动的后台任务和 Target，退出加入后台分组的终端。
+- 以未启用 L0 时的总写带宽为基准，两次测量使用相同的带宽单位。
+- 带宽变化率 =（启用 L0 后的带宽 − 基准带宽）÷ 基准带宽 × 100%。
+- 测试结束后，停止本次测试启动的后台任务和 Target，退出加入后台分组的终端。
 
 ## L0 内存申请基本函数说明
 
