@@ -1,7 +1,8 @@
 # 在 SPDK Target 上使能 io stash 和 L0
 
 本文介绍如何在 NVMe-oF RDMA Target 上启用 io stash 和 L0，并用 SPDK perf 测量前台业务带宽。
-建议将 `spdk_tgt` 绑定的 CPU 核、大页内存、网卡和 NVMe 盘放在同一处理器上，减少跨处理器访问。
+建议将 `spdk_tgt` 绑定到同一颗物理 CPU 的核上，在该 CPU 的本地内存中分配大页，
+并选用连接到该 CPU 的网卡和 NVMe 盘，以减少跨处理器访问。
 
 ## 推荐启用策略
 
@@ -45,7 +46,14 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
 
 如果没有输出，请检查编译工具链和系统开发头文件。请勿将该标志替换为 `MAP_FIXED`。
 
-选择以下任一方式获取源码，然后按“编译并准备 NVMe 设备”一节完成配置。
+根据测试目的选择一种方式获取源码。
+
+- 如需验证本仓库的 L0 补丁，**推荐在原版 SPDK v23.01.1 上应用补丁**。
+  保留本次使用的补丁文件，便于复现测试结果。
+- 如需跟踪开发进展，请直接获取 BoostKit 的 `dev_L0` 分支，无需再次应用补丁。
+  该分支会持续更新，测试时请记录所用的提交 ID。
+
+无论选择哪种方式，都请按“编译并准备 NVMe 设备”一节先安装 RDMA 依赖，再编译 SPDK。
 
 ### 在 SPDK v23.01.1 上应用补丁
 
@@ -78,6 +86,8 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
    git apply --check "$patch_file" && git apply "$patch_file"
    ```
 
+   补丁应用成功后，跳过“获取 BoostKit 的 dev_L0 分支”，直接执行“编译并准备 NVMe 设备”中的步骤。
+
 ### 获取 BoostKit 的 dev_L0 分支
 
 1. 获取已集成 L0 功能的 `dev_L0` 分支。
@@ -97,7 +107,7 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
 
 后续 SPDK 命令均在相应主机的 SPDK 源码根目录执行。仅在使用 PCIe NVMe 盘作为后端时执行设备准备步骤。
 
-1. 安装 RDMA 编译依赖。
+1. 安装 SPDK 编译依赖。`--rdma` 选项会额外安装 `libibverbs` 和 `librdmacm` 的开发文件。
 
    ```bash
    sudo -E ./scripts/pkgdep.sh --rdma
@@ -110,10 +120,17 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
    make -j"$(nproc)"
    ```
 
-3. 在服务端使用以下任一命令查询测试盘的 PCI 地址。
+3. 在服务端查询测试盘的 PCI 地址。以下两条命令任选其一。
+
+   使用 SPDK 脚本查看 PCI 地址（BDF）和当前绑定的驱动。
 
    ```bash
    ./scripts/setup.sh status
+   ```
+
+   如果只需查询 PCI 地址，也可以使用 `lspci`。
+
+   ```bash
    lspci -D | grep -Ei 'Non-Volatile'
    ```
 
