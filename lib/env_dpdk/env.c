@@ -520,7 +520,11 @@ spdk_mempool_put(struct spdk_mempool *mp, void *ele)
 
 	l0_mp = mempool_to_l0(mp);
 	pthread_mutex_lock(&l0_mp->mutex);
-	assert(l0_mp->free_count < l0_mp->count);
+	if (l0_mp->free_count >= l0_mp->count) {
+		pthread_mutex_unlock(&l0_mp->mutex);
+		SPDK_ERRLOG("mempool %s is full, a returned object was dropped\n", mp->name);
+		return;
+	}
 	l0_mp->free_list[l0_mp->free_count++] = ele;
 	pthread_mutex_unlock(&l0_mp->mutex);
 }
@@ -538,7 +542,11 @@ spdk_mempool_put_bulk(struct spdk_mempool *mp, void **ele_arr, size_t count)
 
 	l0_mp = mempool_to_l0(mp);
 	pthread_mutex_lock(&l0_mp->mutex);
-	assert(l0_mp->free_count + count <= l0_mp->count);
+	if (count > l0_mp->count - l0_mp->free_count) {
+		pthread_mutex_unlock(&l0_mp->mutex);
+		SPDK_ERRLOG("mempool %s: refused to take back %zu objects\n", mp->name, count);
+		return;
+	}
 	for (i = 0; i < count; i++) {
 		l0_mp->free_list[l0_mp->free_count++] = ele_arr[i];
 	}

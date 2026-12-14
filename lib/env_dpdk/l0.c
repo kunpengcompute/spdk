@@ -122,8 +122,6 @@ spdk_l0_region_create(const char *name, size_t len)
 		return NULL;
 	}
 
-	memset(vaddr, 0, len);
-
 	phys_addr = vtop((unsigned long long)(uintptr_t)vaddr);
 	if (phys_addr == SPDK_VTOPHYS_ERROR) {
 		SPDK_ERRLOG("vtop(%p) failed for L0 region\n", vaddr);
@@ -167,8 +165,6 @@ spdk_l0_region_create(const char *name, size_t len)
 	TAILQ_INSERT_TAIL(&g_l0_regions, region, link);
 	pthread_mutex_unlock(&g_l0_mutex);
 
-	SPDK_NOTICELOG("Allocated L0 region %s vaddr=%p phys=0x%" PRIx64 " len=%zu\n",
-		       region->name, region->vaddr, region->phys_addr, region->len);
 	return region;
 }
 

@@ -1,253 +1,652 @@
-# SPDK target 使能 io stash/L0
+# 在 SPDK Target 上使能 io stash 和 L0
 
-本文主要说明在 io stash、L0 两个特性使能场景下，`spdk_tgt` 的测试方式。
+本文介绍如何在 NVMe over Fabrics（NVMe-oF）RDMA Target 上启用 io stash 和 L0，
+并用 SPDK perf 测量前台业务带宽。
 
-注意点：spdk_tgt启用绑、配置的大页内存、网卡、盘不要跨P
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> 建议将 `spdk_tgt` 绑定到同一颗物理 CPU 的核上，在该 CPU 的本地内存中分配大页，
+> 并选用连接到该 CPU 的网卡和 NVMe 盘，以减少跨处理器访问。
 
 ## 推荐启用策略
 
-建议优先只开启 io stash，不设置 `SPDK_NVMF_L0_ENABLE`。此时测试上层软件时，SPDK 不需要做任何修改，NVMf RDMA target 仍使用默认 DPDK mempool。
+先单独启用 io stash，保持 `SPDK_NVMF_L0_ENABLE` 未设置。
+此时可以使用原生 SPDK，RDMA transport 使用默认的 DPDK 内存池。
 
-如果只开启 io stash 后，内存带宽吸收效果不好，再叠加开启 L0。开启 L0 时需要加载 L0 驱动，SPDK 源码需要打入 L0 使能适配 patch 并重新编译，具体使能方式见后续章节。
+如果后端内存带宽仍是瓶颈，再叠加启用 L0。此时需要加载 L0 驱动，并重新编译带 L0 补丁的 SPDK。
+建议先用 128KB 的 I/O 块和较低的并发数验证链路、带宽与稳定性，再逐步提高并发数。
 
-测试时建议从低并发、大块 I/O 开始，例如先使用 128K I/O size 和较低并发数验证链路、带宽与稳定性，再逐步增加并发数。
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> 除非步骤中要求另开终端或重启系统，同一小节的命令请在同一个 Bash 终端中依次执行，以保留工作目录和变量。
 
 ## 使能前后方案对比
 
-![io stash 使能前后对比](img/iostash_enablement_comparison.png)
+在相同网络流量下，KVC 存储节点的网卡和 SSD 读写数据的方式如图 1 DMA 数据路径对比所示。
+左图中，网卡和 SSD 都访问 DDR。在图示的混合读写场景中，两者合计占用的 DDR 带宽为网络带宽的 4 倍。
+右图中，同时启用 io stash 和 L0 后，网卡和 SSD 通过 L3 缓存交换数据，缓存命中时可减少对 DDR 的访问。
+
+图 1 DMA 数据路径对比
+
+![启用 io stash 和 L0 前后的 DMA 数据路径对比](img/iostash_enablement_comparison.png)
 
 ## BIOS 设置
 
-使用前需要先进入 BIOS 配置 Cache Mode
+1. 进入 BIOS，依次选择以下菜单，找到 `Cache Mode`。
 
-BIOS 路径：
+   ```output
+   Advanced -> Performance Config -> Cache Mode
+   ```
 
-```text
-Advanced -> Performance Config -> Cache Mode
-```
+2. 将 `Cache Mode` 设置为以下值。
 
-将 Cache Mode 设置为：
+   ```output
+   in:share out:share
+   ```
 
-```text
-in:share out:share
-```
+3. 保存 BIOS 配置并重启系统。
 
-保存 BIOS 配置后重启系统。
+## 编译 SPDK
 
-## io stash 使能与测试
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> 使用 L0 时，Linux 系统头文件 `<sys/mman.h>` 必须提供 `MAP_FIXED_NOREPLACE`，
+> 运行内核也需要支持该标志。编译前可执行以下命令检查头文件。
+>
+> ```bash
+> printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
+>     grep -w MAP_FIXED_NOREPLACE
+> ```
+>
+> 如果没有输出，请检查编译工具链和系统开发头文件。请勿将该标志替换为 `MAP_FIXED`。
 
-io stash 可以作为第一阶段测试方式单独开启。
+如果已检出 `dev_L0` 分支，无需重复下载源码或应用补丁。
+请在源码根目录执行 `git submodule update --init`，
+然后按[编译并准备 NVMe 设备](#编译并准备-nvme-设备)一节操作。
 
-以下命令通常需要 root 权限执行。
+如需重新获取源码，请根据测试目的选择以下一种方式。
 
-### 1. 编译并加载 io stash
+- 如需验证 BoostKit 的 L0 补丁，**推荐在原版 SPDK v23.01.1 上应用补丁**。
+  保留本次使用的补丁文件，便于复现测试结果。
+- 如需跟踪开发进展，请直接获取 BoostKit 的 `dev_L0` 分支，无需再次应用补丁。
+  该分支会持续更新，测试时请记录所用的提交 ID。
 
-拉取代码仓：
+无论选择哪种方式，都请按[编译并准备 NVMe 设备](#编译并准备-nvme-设备)一节先安装 RDMA 依赖，再编译 SPDK。
 
-```bash
-git clone https://gitcode.com/openeuler/cache_tuner.git
-```
+### 在 SPDK v23.01.1 上应用补丁
 
-进入 `cache_stash` 模块目录并编译。如果 clone 后仓库目录名为 `cache_tuner`，路径通常是 `cache_tuner/cache_stash`：
+1. 从 [BoostKit SPDK 仓库](https://gitcode.com/boostkit/spdk) 的 `master` 分支根目录
+   获取 `spdk_v23.01.1_dev_L0.patch`，保存到工作目录。
 
-```bash
-cd cache_tuner/cache_stash
-make -j
-```
+2. 在工作目录中获取 SPDK v23.01.1 源码。
 
-加载模块：
+   ```bash
+   git clone --branch v23.01.1 --single-branch https://github.com/spdk/spdk.git \
+       spdk-v23.01.1-l0
+   ```
 
-```bash
-insmod cache_stash.ko
-```
+3. 进入 SPDK 源码根目录，初始化子模块。
 
-打开 LLC stash：
+   ```bash
+   cd spdk-v23.01.1-l0
+   git submodule update --init
+   ```
 
-```bash
-echo 1 > /sys/kernel/cache_stash/llc_enable
-```
+4. 指定补丁路径。若补丁已放在源码根目录，请将下方路径改为 `./spdk_v23.01.1_dev_L0.patch`。
 
-检查是否启用成功。打印 `1` 表示使能成功：
+   ```bash
+   patch_file=../spdk_v23.01.1_dev_L0.patch
+   ```
 
-```bash
-cat /sys/kernel/cache_stash/llc_enable
-```
+5. 执行以下命令检查补丁。检查通过后，命令会自动应用补丁，无需重复执行。
 
-### 2. 启动 spdk_tgt
+   ```bash
+   git apply --check "$patch_file" && git apply "$patch_file"
+   ```
 
-io stash-only 模式下，测试方式和原生一致：
+   补丁应用成功后，无需再获取开发分支。请直接执行[编译并准备 NVMe 设备](#编译并准备-nvme-设备)中的步骤。
 
-```bash
-# 这里默认用了cpu0前8个核，若网卡、盘再cpu1，需要调整
-./build/bin/spdk_tgt -m 0xff
-```
+### 获取 BoostKit 的 dev_L0 分支
 
-### 3. 配置 NVMf RDMA target
+1. 获取已集成 L0 功能的 `dev_L0` 分支。
 
-`spdk_tgt` 启动后，可以参考如下 RPC 创建 RDMA transport、PCIe NVMe bdev、subsystem、namespace 和 listener：
+   ```bash
+   git clone -b dev_L0 --single-branch https://gitcode.com/boostkit/spdk.git
+   ```
 
-```bash
-./scripts/rpc.py nvmf_create_transport -t RDMA -q 128 -m 127 -c 4096 -i 131072 -u 131072 -a 128 -n 480 -b 32
+2. 进入 SPDK 源码根目录，初始化子模块。
 
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme0 -t PCIe -a 0000:5d:00.0
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme1 -t PCIe -a 0000:5e:00.0
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme2 -t PCIe -a 0000:5f:00.0
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme3 -t PCIe -a 0000:60:00.0
+   ```bash
+   cd spdk
+   git submodule update --init
+   ```
 
-./scripts/rpc.py nvmf_create_subsystem nqn.2016-06.io.spdk:cnode1 -a -s SPDK00000000000001 -m 8
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme0n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme1n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme2n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme3n1
+### 编译并准备 NVMe 设备
 
-./scripts/rpc.py nvmf_subsystem_add_listener nqn.2016-06.io.spdk:cnode1 -t RDMA -a <ip1> -s <port1>
-./scripts/rpc.py nvmf_subsystem_add_listener nqn.2016-06.io.spdk:cnode1 -t RDMA -a <ip2> -s <port2>
-```
+后续 SPDK 命令均在相应主机的 SPDK 源码根目录执行。仅在使用 PCIe NVMe 盘作为后端时执行设备准备步骤。
 
-其中 `<ip1>/<port1>`、`<ip2>/<port2>` 替换为实际 RDMA 网卡 IP 和端口，可配置多个网口的监听。
+1. 安装 SPDK 编译依赖。`--rdma` 选项会额外安装 `libibverbs` 和 `librdmacm` 的开发文件。
 
-### 4. client perf测试命令
+   ```bash
+   sudo -E ./scripts/pkgdep.sh --rdma
+   ```
 
-服务端spdk_tgt启动配置完成后，进入spdk低吗根目录，压测工具命令如下
+2. 启用 RDMA 并编译 SPDK。
 
-```bash
-./build/examples/perf \
-  -r "trtype:RDMA adrfam:IPv4 traddr:<ip1> trsvcid:<port1> subnqn:nqn.2016-06.io.spdk:cnode1 ns:1" \
-  -r "trtype:RDMA adrfam:IPv4 traddr:<ip1> trsvcid:<port1> subnqn:nqn.2016-06.io.spdk:cnode1 ns:2" \
-  -r "trtype:RDMA adrfam:IPv4 traddr:<ip2> trsvcid:<port2> subnqn:nqn.2016-06.io.spdk:cnode1 ns:3" \
-  -r "trtype:RDMA adrfam:IPv4 traddr:<ip2> trsvcid:<port2> subnqn:nqn.2016-06.io.spdk:cnode1 ns:4" \
-  -o 131072 \
-  -q 1 \
-  -w read \
-  -t 60 \
-  -c 0xF
-```
-测试过程通过调整-q，控制并发
+   ```bash
+   ./configure --with-rdma
+   make -j"$(nproc)"
+   ```
 
-### 5. 测试数据参考
-以下测试数据为内部测试工具测试，外部测试使用spdk自带perf应该类似，同并发端到端带宽可能有所差异
-测试使用4块huawei V6盘，一张2 * 100G CX6网卡，spdk_tgt绑8个核
+3. 在服务端查询测试盘的 PCI 地址。以下两条命令任选其一。
 
-单位：GB
+   使用 SPDK 脚本查看 PCI 地址（BDF）和当前绑定的驱动。
+
+   ```bash
+   ./scripts/setup.sh status
+   ```
+
+   如果只需查询 PCI 地址，也可以使用 `lspci`。
+
+   ```bash
+   lspci -D | grep -Ei 'Non-Volatile'
+   ```
+
+4. 确认测试盘未挂载且不承载系统或业务数据后，将示例 PCI 地址替换为实际地址。
+   以下命令准备 4096MiB 大页，并将绑定范围限制在指定的测试设备内。
+
+   ```bash
+   disks="0000:5d:00.0 0000:5e:00.0 0000:5f:00.0 0000:60:00.0"
+   sudo HUGEMEM=4096 PCI_ALLOWED="$disks" ./scripts/setup.sh
+   ```
+
+## 单独使能并测试 io stash
+
+### 编译并加载 io stash
+
+1. 在工作目录中获取 `cache_tuner` 源码。
+
+   ```bash
+   git clone https://gitcode.com/openeuler/cache_tuner.git
+   ```
+
+2. 进入 `cache_stash` 目录，编译并加载内核模块。
+
+   ```bash
+   cd cache_tuner/cache_stash
+   make -j"$(nproc)"
+   sudo insmod cache_stash.ko
+   ```
+
+3. 启用 LLC stash 并查询当前状态。
+
+   ```bash
+   echo 1 | sudo tee /sys/kernel/cache_stash/llc_enable
+   cat /sys/kernel/cache_stash/llc_enable
+   ```
+
+   最后一条命令显示以下结果时，表示已启用 LLC stash。
+
+   ```output
+   1
+   ```
+
+### 启动 spdk_tgt
+
+在服务端使用具备设备访问权限的账号执行以下步骤。
+
+1. 清除 L0 开关，确保本轮只启用 io stash。
+
+   ```bash
+   unset SPDK_NVMF_L0_ENABLE
+   ```
+
+2. 启动 Target。示例使用逻辑核 0～7，请根据网卡和测试盘的位置调整核掩码。
+
+   ```bash
+   ./build/bin/spdk_tgt -m 0xff
+   ```
+
+### 配置 NVMe-oF RDMA Target
+
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> 文中的 IP 地址仅用于示例。请在服务端和客户端将其替换为服务端两个 RDMA 网口的实际地址。
+> 本文的子系统示例使用 `-a` 允许任意主机连接，仅适用于隔离的测试网络。
+
+1. 在服务端另开终端，进入 SPDK 源码根目录。按实际组网设置两个 RDMA 网口的 IP 地址和端口，
+   并指定子系统名称。
+
+   ```bash
+   ip1=192.0.2.10
+   ip2=198.51.100.10
+   port1=4420
+   port2=4420
+   nqn=nqn.2016-06.io.spdk:cnode1
+   ```
+
+2. 创建 RDMA transport。
+
+   ```bash
+   ./scripts/rpc.py nvmf_create_transport -t RDMA -q 128 -m 127 -c 4096 \
+       -i 131072 -u 131072 -a 128 -n 480 -b 32
+   ```
+
+3. 将示例 PCI 地址替换为测试盘的实际地址，连接四个 NVMe 控制器。
+
+   ```bash
+   ./scripts/rpc.py bdev_nvme_attach_controller -b Nvme0 -t PCIe -a 0000:5d:00.0
+   ./scripts/rpc.py bdev_nvme_attach_controller -b Nvme1 -t PCIe -a 0000:5e:00.0
+   ./scripts/rpc.py bdev_nvme_attach_controller -b Nvme2 -t PCIe -a 0000:5f:00.0
+   ./scripts/rpc.py bdev_nvme_attach_controller -b Nvme3 -t PCIe -a 0000:60:00.0
+   ```
+
+4. 创建子系统并添加四个命名空间。
+
+   ```bash
+   ./scripts/rpc.py nvmf_create_subsystem "$nqn" -a -s SPDK00000000000001 -m 8
+   for i in 0 1 2 3; do
+       ./scripts/rpc.py nvmf_subsystem_add_ns "$nqn" "Nvme${i}n1"
+   done
+   ```
+
+5. 为两个 RDMA 网口添加监听地址。
+
+   ```bash
+   ./scripts/rpc.py nvmf_subsystem_add_listener "$nqn" -t RDMA -a "$ip1" -s "$port1"
+   ./scripts/rpc.py nvmf_subsystem_add_listener "$nqn" -t RDMA -a "$ip2" -s "$port2"
+   ```
+
+### 在客户端运行 perf
+
+1. 确认服务端的 `spdk_tgt` 已启动且配置完成，然后在客户端进入 SPDK 源码根目录。
+
+2. 设置与服务端一致的监听地址、端口和子系统名称，并生成两个 RDMA 连接参数。
+
+   ```bash
+   ip1=192.0.2.10
+   ip2=198.51.100.10
+   port1=4420
+   port2=4420
+   nqn=nqn.2016-06.io.spdk:cnode1
+   rdma1="trtype:RDMA adrfam:IPv4 traddr:$ip1 trsvcid:$port1 subnqn:$nqn"
+   rdma2="trtype:RDMA adrfam:IPv4 traddr:$ip2 trsvcid:$port2 subnqn:$nqn"
+   ```
+
+3. 运行 perf 读测试。示例使用 128KB 的块大小，持续 60 秒。
+   可通过 `-q` 调整每个命名空间的请求并发数。
+
+   ```bash
+   ./build/examples/perf \
+       -r "$rdma1 ns:1" -r "$rdma1 ns:2" \
+       -r "$rdma2 ns:3" -r "$rdma2 ns:4" \
+       -o 131072 -q 1 -w read -t 60 -c 0xF
+   ```
+
+### 测试数据参考
+
+以下数据由内部测试工具测得。测试使用 4 块华为 V6 盘和一张双端口 100GbE CX6 网卡，
+`spdk_tgt` 绑定 8 个核。表中带宽的单位为 GB/s。
+
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> 使用 SPDK perf 复测时，相同并发下的端到端带宽可能有所差异。
 
 | 盘数 | 读写模式 | 块大小 | 每盘请求并发 | 客户端读带宽 | 客户端写带宽 | 后端读带宽 | 后端写带宽 | 后端总带宽 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 4 | 读 | 128k | 16 | 13.96 | 0 | 0.13 | 0.1 | 0.23 |
-| 4 | 读 | 128k | 32 | 19.96 | 0 | 0.34 | 2.06 | 2.4 |
-| 4 | 读 | 128k | 64 | 21.53 | 0 | 1 | 14.9 | 15.9 |
-| 4 | 写 | 128k | 8 | 0 | 18.04 | 0.08 | 0.1 | 0.18 |
-| 4 | 写 | 128k | 16 | 0 | 18.04 | 0.1 | 0.12 | 0.22 |
-| 4 | 写 | 128k | 32 | 0 | 18.04 | 0.57 | 4.11 | 4.68 |
+| 4 | 读 | 128KB | 16 | 13.96 | 0 | 0.13 | 0.1 | 0.23 |
+| 4 | 读 | 128KB | 32 | 19.96 | 0 | 0.34 | 2.06 | 2.4 |
+| 4 | 读 | 128KB | 64 | 21.53 | 0 | 1 | 14.9 | 15.9 |
+| 4 | 写 | 128KB | 8 | 0 | 18.04 | 0.08 | 0.1 | 0.18 |
+| 4 | 写 | 128KB | 16 | 0 | 18.04 | 0.1 | 0.12 | 0.22 |
+| 4 | 写 | 128KB | 32 | 0 | 18.04 | 0.57 | 4.11 | 4.68 |
 
-原生即没有内存缩减的情况，后端内存读、写带宽和前端的读写带宽总和差不多是1:1
-使能io stash后，上表测试数据可以观测到，32并发以下，后端内存读写带宽远小于客户端带宽，32并发再往上后端内存写带宽会有比较明显增加
+未启用 io stash 时，后端内存读写带宽之和与客户端读写带宽之和的比值约为 1∶1。
+在本次测试中，启用 io stash 后，每盘并发数不超过 32 时，后端总带宽明显低于客户端带宽。
+在读测试中，每盘并发数从 32 增至 64 时，后端写带宽从 2.06GB/s 增至 14.9GB/s。
 
-## L0 使能与测试
+## 叠加使能并测试 L0
 
-如果只开启 io stash 后，内存带宽吸收仍然不够，可以叠加开启 L0。L0 模式需要先准备 L0 内核和驱动，再使用带 L0 patch 的 SPDK v23.01.1 重新编译。
+### 加载 L0 驱动
 
-### 1. 加载 L0 驱动
+以下以 openEuler 22.03 LTS SP4（AArch64）为例。示例内核包已包含 `hisi_l0` 驱动。
 
-安装指定内核：
+1. 从 openEuler 官方更新仓库下载[内核安装包][l0-kernel]，并在服务端进入安装包所在目录。
+
+2. 确认内核包适用于当前服务器后，以 root 身份安装。
+
+   ```bash
+   rpm -ivh kernel-5.10.0-344.0.0.245.oe2203sp4.aarch64.rpm
+   ```
+
+3. 重启服务器，确认已进入目标内核。
+
+   ```bash
+   uname -r
+   ```
+
+4. 加载 L0 驱动，检查系统实际提供的设备节点。
+
+   ```bash
+   modprobe hisi_l0
+   for dev in /dev/hisi_l0 /dev/hisi_soc_cache_mgmt; do
+       if [ -e "$dev" ]; then
+           ls -l "$dev"
+       fi
+   done
+   ```
+
+   如果两个节点均不存在，请先检查内核版本和驱动加载结果。
+   启动 `spdk_tgt` 的账号需要具有设备读写权限。
+
+[l0-kernel]: https://repo.openeuler.org/openEuler-22.03-LTS-SP4/update/aarch64/Packages/kernel-5.10.0-344.0.0.245.oe2203sp4.aarch64.rpm
+
+### 设置 L0 设备并启动 Target
+
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK_NVMF_L0_DEVICE`。
+
+1. 停止上一轮测试的 Target。在服务端同一终端中完成后续设置和启动操作。
+
+2. 如果内核只提供 `/dev/hisi_soc_cache_mgmt`，请设置备用设备路径。
+   如果可以打开 `/dev/hisi_l0`，请跳过此步。
+
+   ```bash
+   export SPDK_NVMF_L0_DEVICE=/dev/hisi_soc_cache_mgmt
+   ```
+
+3. 启用 L0。开关接受 `1`、`y`、`yes`、`true` 和 `on`，不区分大小写。
+   其他值或未设置时关闭 L0。
+
+   ```bash
+   export SPDK_NVMF_L0_ENABLE=1
+   ```
+
+4. 启动 `spdk_tgt`。
+
+   ```bash
+   ./build/bin/spdk_tgt -m 0xff
+   ```
+
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> 切换终端后需重新设置环境变量。修改环境变量不会改变已运行进程的缓冲池。
+
+### 配置并验证 RDMA transport
+
+1. 在服务端另开终端，进入 SPDK 源码根目录。
+   执行[配置 NVMe-oF RDMA Target](#配置-nvme-of-rdma-target)一节的 RPC 命令。
+
+2. 查询 RDMA transport 配置，核对 `io_unit_size` 和 `num_shared_buffers`
+   是否分别与 `-u` 和 `-n` 一致。
+
+   ```bash
+   ./scripts/rpc.py nvmf_get_transports --trtype RDMA
+   ```
+
+3. 查找本次启动的 `spdk_tgt` 进程，记录其 PID。
+
+   ```bash
+   pgrep -a -x spdk_tgt
+   ```
+
+4. 将示例中的 `12345` 替换为实际 PID，检查 L0 设备映射。
+
+   ```bash
+   pid=12345
+   grep -E '/dev/(hisi_l0|hisi_soc_cache_mgmt)( |$)' "/proc/$pid/maps"
+   ```
+
+   启用 L0 后，应能看到对应的设备映射。使用其他设备路径时，请相应调整匹配条件。
+
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> 若未找到映射，请检查启动环境、设备权限和服务端错误日志。若出现
+> `Unable to allocate L0-backed buffer pool for transport RDMA`，
+> 说明 L0 缓冲池分配失败。当前版本不再打印分配成功日志。
+
+### 计算缓冲池大小与并发上限
+
+建议将共享缓冲区的有效容量 `u × n` 控制在 60MiB 以内。
+其中 `u` 是 `-u` 指定的单个缓冲区字节数，`n` 是 `-n` 指定的共享缓冲区数量。
+
+每个缓冲区还需要 4096 字节的对齐空间。将 `n × (u + 4096)` 向上取整到 2MiB 的整数倍，
+得到传给 `mmap_alloc` 的实际申请大小。该值应在 2MiB 到 64MiB 之间。
+例如，`-u 131072 -n 480` 对应的有效容量为 60MiB，实际申请 62MiB。
+
+客户端压测时，建议同时满足以下条件，避免缓冲区不足导致 I/O 停滞。
+
+- 每盘并发数 `-q` 不超过 `n` 的一半。
+- 总在途数据量 `每盘并发数 × 单次 I/O 字节数 × 盘数` 不超过有效容量的一半。
+
+例如，在单独的测试实例中，可使用以下配置。
 
 ```bash
-rpm -ivh kernel-5.10.0_l0_mwp+-80.aarch64.rpm
+./scripts/rpc.py nvmf_create_transport -t RDMA -q 1024 -m 127 -c 4096 \
+    -i 32768 -u 32768 -a 128 -n 64 -b 0
 ```
 
-安装完成后建议重启，并确认已经进入该 L0 内核：
+此时有效容量为 2MiB，建议总在途数据量不超过 1MiB。
+使用 8 块盘和 32KB 的块大小时，每盘并发数最多为 4，即 `8 × 4 × 32768 = 1048576` 字节。
 
-```bash
-reboot
-uname -r
-```
+## 对比后台流量下的前台业务带宽
 
-加载 L0 驱动：
+后台垃圾回收和副本复制等流量会与前台读写争用 L3 缓存，增加 DRAM 访问量。
+本测试让后台流量使用 L3 缓存，对比前台流量启用 L0 前后的写带宽。两轮测试均启用 io stash。
 
-```bash
-modprobe hisi_l0
-```
+### 测试环境
 
-默认 L0 设备路径是 `/dev/hisi_l0`。使用下面命令检查设备是否存在，存在则表示驱动已生效：
+- 处理器为鲲鹏 920 新型号，P0 安装 2 根内存条，P1 不安装内存条。
+- 网卡为双端口 200GbE Mellanox ConnectX-7，位于 NUMA 节点 1。
+- 8 块 V7 SSD 均匀分布在 NUMA 节点 0 和 1。
+- 内核版本为 `5.10.0-344.0.0.245.oe2203sp4.aarch64`。
+- BIOS 使用 L3 share 模式和 1P2NUMA 配置，关闭 Die 交织。
 
-```bash
-ll /dev/hisi_l0
-```
+### 加载驱动并启用 MPAM
 
-### 2. 获取 SPDK v23.01.1 并打入 L0 patch
+1. 如果尚未安装示例内核，请下载[内核安装包][l0-kernel]，按[加载 L0 驱动](#加载-l0-驱动)一节的步骤 2 安装。
+   以 root 身份执行以下命令，启用 MPAM。
 
-拉取 SPDK v23.01.1 代码：
-```bash
-git clone https://github.com/spdk/spdk.git spdk-v23.01.1-l0
-cd spdk-v23.01.1-l0
-git checkout v23.01.1
-git submodule update --init
-```
+   ```bash
+   grubby --args="mpam=acpi" --update-kernel=ALL
+   ```
 
-下载 `spdk_v23.01.1_l0_data_pool_merged.patch`到spdk-v23.01.1-l0同级目录，patch路径下载路径如下
-```bash
-https://gitcode.com/Enigmo-x/spdk/blob/origin_l0_test/spdk_v23.01.1_l0_data_pool_merged.patch
-```
+2. 重启服务器，确认内核版本。
 
-打入 L0 适配 patch：
-```bash
-git apply ../spdk_v23.01.1_l0_data_pool_merged.patch
-```
+   ```bash
+   uname -r
+   ```
 
-如果 patch 已经放在 SPDK 代码根目录，也可以执行：
-```bash
-git apply spdk_v23.01.1_l0_data_pool_merged.patch
-```
+3. 确认没有进程正在使用 L0 设备，按本场景的参数重新加载驱动并检查设备节点。
 
-### 3. 编译 SPDK
+   ```bash
+   if [ -d /sys/module/hisi_l0 ]; then
+       rmmod hisi_l0
+   fi
+   modprobe hisi_l0 use_hugetlb=0
+   ls -l /dev/hisi_soc_cache_mgmt
+   ```
 
-NVMf RDMA target 需要打开 RDMA：
+   > ![说明](public_sys-resources/icon-note.gif) **说明：**
+   >
+   > 内核模块名和设备节点名可以不同。本例中，`rmmod` 和 `modprobe` 使用模块名 `hisi_l0`，
+   > SPDK 通过设备节点 `/dev/hisi_soc_cache_mgmt` 访问 L0。
+   > 如果系统提供的设备节点为 `/dev/hisi_l0`，请检查该节点，并按[设置 L0 设备并启动 Target](#设置-l0-设备并启动-target)一节配置 SPDK。
 
-```bash
-./configure --with-rdma
-make -j
-```
+4. 挂载 resctrl 文件系统。
 
-### 4. 启动前开启 L0
+   ```bash
+   mountpoint -q /sys/fs/resctrl || mount -t resctrl resctrl /sys/fs/resctrl
+   ```
 
-启动 `spdk_tgt` 前设置 L0 开关：
+### 准备 SPDK 和 io stash
 
-```bash
-export SPDK_NVMF_L0_ENABLE=1
-```
+1. 按[编译 SPDK](#编译-spdk)一节在服务端和客户端编译 SPDK。
 
-支持的真值包括 `1`、`y`、`yes`、`true`、`on`。未设置或设置为其他值时，不启用 L0。
+2. 在服务端准备 NVMe 设备时，将 8 块测试盘的 PCI 地址加入 `PCI_ALLOWED`。
 
-默认 L0 设备路径是 `/dev/hisi_l0`。如果设备路径不是默认值，可以在启动 `spdk_tgt` 前设置：
+3. 按[编译并加载 io stash](#编译并加载-io-stash)一节在服务端启用 io stash。
 
-```bash
-export SPDK_NVMF_L0_DEVICE=/path/to/l0_device
-```
+两轮测试使用相同的核掩码、设备、监听地址和后台负载。
 
-启动 `spdk_tgt`：
+### 在服务端编译 lmbench
 
-```bash
-./build/bin/spdk_tgt -m 0xff
-```
+优先使用已审核的源码，保留目录的默认访问权限。以下示例使用固定版本的 lmbench。
 
-### 5. 配置 NVMf RDMA target
+1. 以普通用户身份在自己的工作目录中获取源码，并切换到指定提交。
 
-L0 模式下的 RPC 配置可以复用 io stash 章节中的命令。需要特别注意第一行 `nvmf_create_transport` 中 `-u` 和 `-n` 的乘积不要超过 60MiB：
+   ```bash
+   git clone https://github.com/redrose2100/lmbench.git
+   cd lmbench
+   git checkout --detach 0230921c9c0f1cedb41ac2593d642d1f88408134
+   ```
 
-```text
--u * -n <= 60 * 1024 * 1024
-```
+2. 核对源码及构建脚本后，以普通用户身份编译 lmbench。
 
-例如 `-u 131072 -n 480` 的乘积为 60MiB。
+   ```bash
+   make
+   ```
 
-`SPDK_NVMF_L0_ENABLE` 必须在 `spdk_tgt` 启动并创建 RDMA transport 前设置。已经创建好的 transport 不会因为后续再设置环境变量而替换已有 buffer pool。
+3. 查找 `bw_mem` 并记录其所在目录的绝对路径。
+
+   ```bash
+   find "$PWD/bin" -type f -name bw_mem
+   ```
+
+### 启动后台流量
+
+请确认服务端已安装 `numactl`，且逻辑核 16～39 和 NUMA 节点 0 的内存可用。
+后台脚本将使用这些资源运行 `bw_mem`。
+
+1. 在服务端另开普通用户终端，进入 SPDK 源码根目录。确认分组未被其他业务占用后，
+   创建或复用本次测试的 resctrl 分组并查看配置。
+
+   ```bash
+   group=/sys/fs/resctrl/lmbench
+   sudo mkdir -p "$group"
+   sudo cat "$group/schemata"
+   ```
+
+2. 按测试平台的带宽控制格式，将后台流量上限设为 40%。提示输入时，填写完整的带宽配置行，
+   包括实际使用的资源名、域编号和对应的限值。
+
+   ```bash
+   read -r -p "请输入带宽配置行：" bandwidth
+   printf '%s\n' "$bandwidth" | sudo tee "$group/schemata"
+   sudo cat "$group/schemata"
+   ```
+
+3. 确认读回值符合预期后，将当前 Shell 加入该组。
+
+   ```bash
+   echo "$$" | sudo tee "$group/tasks"
+   ```
+
+4. 将下方示例路径替换为[在服务端编译 lmbench](#在服务端编译-lmbench)一节记录的目录，再以普通用户启动后台任务。
+
+   ```bash
+   bw_dir=/path/to/lmbench/bin/platform
+   test -x "$bw_dir/bw_mem" &&
+       sh scripts/l0_precise_flow_control/start_background_job.sh "$bw_dir"
+   ```
+
+> ![说明](public_sys-resources/icon-note.gif) **说明：**
+>
+> 两轮测试期间保持同一组后台任务运行，避免重复启动。
+> 在分组外的独立终端启动前台业务，以免前台任务继承后台带宽限制。
+
+### 测量未启用 L0 时的前台写带宽
+
+1. 在服务端启动未启用 L0 的 Target。
+
+   ```bash
+   export SPDK_NVMF_L0_ENABLE=0
+   ./build/bin/spdk_tgt -m 0xff
+   ```
+
+2. 在服务端另开 Bash 终端，进入 SPDK 源码根目录。将 `bdfs` 中的 8 个 PCI 地址替换为测试盘的实际地址，
+   并按实际组网修改监听地址和端口。
+
+   ```bash
+   bdfs=(0000:5d:00.0 0000:5e:00.0 0000:5f:00.0 0000:60:00.0
+         0000:61:00.0 0000:62:00.0 0000:63:00.0 0000:64:00.0)
+   ip1=192.0.2.10
+   ip2=198.51.100.10
+   port1=4420
+   port2=4420
+   nqn=nqn.2016-06.io.spdk:cnode1
+   ```
+
+3. 创建 RDMA transport 和子系统。以下配置的有效缓冲容量为 `131072 × 320 = 41943040` 字节，即 40MiB。
+
+   ```bash
+   ./scripts/rpc.py nvmf_create_transport -t RDMA -q 1024 -m 127 -c 4096 \
+       -i 131072 -u 131072 -a 128 -n 320 -b 0
+   ./scripts/rpc.py nvmf_create_subsystem "$nqn" -a -s SPDK00000000000001 -m 8
+   ```
+
+4. 连接 8 块测试盘，添加命名空间并配置监听地址。
+
+   ```bash
+   for i in "${!bdfs[@]}"; do
+       ./scripts/rpc.py bdev_nvme_attach_controller \
+           -b "Nvme$i" -t PCIe -a "${bdfs[i]}"
+       ./scripts/rpc.py nvmf_subsystem_add_ns "$nqn" "Nvme${i}n1"
+   done
+   ./scripts/rpc.py nvmf_subsystem_add_listener "$nqn" -t RDMA -a "$ip1" -s "$port1"
+   ./scripts/rpc.py nvmf_subsystem_add_listener "$nqn" -t RDMA -a "$ip2" -s "$port2"
+   ```
+
+5. 在客户端进入 SPDK 源码根目录，按[在客户端运行 perf](#在客户端运行-perf)一节设置 `rdma1` 和 `rdma2`，
+   确保地址与本轮服务端配置一致。
+
+6. **写测试会覆盖测试盘上的数据。** 请确认 8 个命名空间均可用于写测试。
+   执行 60 秒的写测试，块大小为 128KB，每盘并发数为 16，记录客户端总写带宽。
+
+   ```bash
+   ./build/examples/perf \
+       -r "$rdma1 ns:1" -r "$rdma1 ns:2" \
+       -r "$rdma1 ns:3" -r "$rdma1 ns:4" \
+       -r "$rdma2 ns:5" -r "$rdma2 ns:6" \
+       -r "$rdma2 ns:7" -r "$rdma2 ns:8" \
+       -t 60 -w write -o 131072 -q 16 -c 0xff
+   ```
+
+### 测量启用 L0 时的前台写带宽
+
+1. 客户端测试结束后，停止上一轮的 `spdk_tgt`。保持后台负载不变。
+
+2. 按[设置 L0 设备并启动 Target](#设置-l0-设备并启动-target)一节检查设备路径，启用 L0 并重新启动 Target。
+   本例使用 `/dev/hisi_soc_cache_mgmt`。
+
+   ```bash
+   export SPDK_NVMF_L0_DEVICE=/dev/hisi_soc_cache_mgmt
+   export SPDK_NVMF_L0_ENABLE=1
+   ./build/bin/spdk_tgt -m 0xff
+   ```
+
+3. 重新执行[测量未启用 L0 时的前台写带宽](#测量未启用-l0-时的前台写带宽)一节的服务端 RPC 命令。
+   按[配置并验证 RDMA transport](#配置并验证-rdma-transport)一节确认设备映射。
+
+4. 使用相同的客户端 perf 命令再次测试，记录总写带宽。
+
+### 对比结果
+
+- 以未启用 L0 时的总写带宽为基准，两次测量使用相同的带宽单位。
+- 带宽变化率 =（启用 L0 后的带宽 − 基准带宽）÷ 基准带宽 × 100%。
+- 测试结束后，停止本次测试启动的后台任务和 Target，退出加入后台分组的终端。
 
 ## L0 内存申请基本函数说明
 
-L0 内存的基本使用方式比较简单：先打开默认 L0 设备 `/dev/hisi_l0`，再通过 `mmap()` 从设备映射一段内存。为了满足 L0 内存对齐要求，代码里通常会先预留一段普通虚拟地址空间，把起始地址对齐到 2MiB 后释放预留区，再在对齐后的地址上重新映射 L0 设备。代码如下：
+`get_l0_fd` 尝试打开默认设备 `/dev/hisi_l0`。
+SPDK 在 `spdk_l0_region_create` 中处理备用设备路径。
+`mmap_alloc` 先预留虚拟地址空间，将地址按 2MiB 对齐并释放预留区，
+再使用 `MAP_FIXED_NOREPLACE` 映射 L0 设备。如果地址已被占用，函数会重试。
+
+以下示例展示如何申请并释放 16MiB 的 L0 内存。示例需要在支持 L0 的 Linux 环境中运行。
 
 ```c
-#include "spdk/stdinc.h"
-
 #include <sys/mman.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -255,232 +654,125 @@ L0 内存的基本使用方式比较简单：先打开默认 L0 设备 `/dev/his
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifndef MAP_FIXED_NOREPLACE
+#error "L0 requires Linux system headers that define MAP_FIXED_NOREPLACE in <sys/mman.h>"
+#endif
 
 #define L0_DEV "/dev/hisi_l0"
 #define L0_ALIGN (2UL * 1024UL * 1024UL)
 #define L0_RETRY_MAX 5
 
-static inline uintptr_t align_up_uintptr(uintptr_t value, uintptr_t align)
+static inline uintptr_t
+align_up_uintptr(uintptr_t value, uintptr_t align)
 {
-	return (value + align - 1) & ~(align - 1);
+    return (value + align - 1) & ~(align - 1);
 }
 
-int get_l0_fd(void)
+int
+get_l0_fd(void)
 {
-	return open(L0_DEV, O_RDWR);
+    return open(L0_DEV, O_RDWR);
 }
 
-void * mmap_alloc(unsigned long size, int fd)
+void *
+mmap_alloc(unsigned long size, int fd)
 {
-	void *reserve_addr;
-	void *mapped_addr;
-	uintptr_t aligned_addr;
-	unsigned long reserve_len;
-	int retry = L0_RETRY_MAX;
+    void *reserve_addr;
+    void *mapped_addr;
+    uintptr_t aligned_addr;
+    unsigned long reserve_len;
+    int retry = L0_RETRY_MAX;
 
-	if (size == 0 || fd < 0) {
-		errno = EINVAL;
-		return NULL;
-	}
+    if (size == 0 || fd < 0) {
+        errno = EINVAL;
+        return NULL;
+    }
 
-	if (size > ULONG_MAX - L0_ALIGN) {
-		errno = EOVERFLOW;
-		return NULL;
-	}
+    if (size > ULONG_MAX - L0_ALIGN) {
+        errno = EOVERFLOW;
+        return NULL;
+    }
 
-	reserve_len = size + L0_ALIGN;
-	while (retry-- > 0) {
-		reserve_addr = mmap(NULL, reserve_len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-		if (reserve_addr == MAP_FAILED) {
-			fprintf(stderr, "reserve mmap failed, errno=%d\n", errno);
-			return NULL;
-		}
+    reserve_len = size + L0_ALIGN;
+    while (retry-- > 0) {
+        reserve_addr = mmap(NULL, reserve_len, PROT_NONE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (reserve_addr == MAP_FAILED) {
+            fprintf(stderr, "reserve mmap failed, errno=%d\n", errno);
+            return NULL;
+        }
 
-		aligned_addr = align_up_uintptr((uintptr_t)reserve_addr, L0_ALIGN);
-		if (munmap(reserve_addr, reserve_len) == -1) {
-			return NULL;
-		}
+        aligned_addr = align_up_uintptr((uintptr_t)reserve_addr, L0_ALIGN);
+        if (munmap(reserve_addr, reserve_len) == -1) {
+            return NULL;
+        }
 
-		mapped_addr = mmap((void *)aligned_addr, size, PROT_READ | PROT_WRITE,
-				   MAP_SHARED | MAP_FIXED, fd, 0);
-		if (mapped_addr == MAP_FAILED) {
-			if (errno == EEXIST || errno == EINVAL) {
-				continue;
-			}
-			fprintf(stderr, "L0 mmap failed, errno=%d\n", errno);
-			return NULL;
-		}
+        mapped_addr = mmap((void *)aligned_addr, size, PROT_READ | PROT_WRITE,
+                           MAP_SHARED | MAP_FIXED_NOREPLACE, fd, 0);
+        if (mapped_addr == MAP_FAILED) {
+            if (errno == EEXIST || errno == EINVAL) {
+                continue;
+            }
+            fprintf(stderr, "L0 mmap failed, errno=%d\n", errno);
+            return NULL;
+        }
 
-		if ((uintptr_t)mapped_addr != aligned_addr) {
-			munmap(mapped_addr, size);
-			errno = EFAULT;
-			return NULL;
-		}
+        if ((uintptr_t)mapped_addr != aligned_addr) {
+            munmap(mapped_addr, size);
+            errno = EFAULT;
+            return NULL;
+        }
 
-		memset(mapped_addr, 0, size);
-		return mapped_addr;
-	}
+        memset(mapped_addr, 0, size);
+        return mapped_addr;
+    }
 
-	errno = EBUSY;
-	return NULL;
+    errno = EBUSY;
+    return NULL;
 }
 
-int main()
+int main(void)
 {
+    const size_t len = 16UL * 1024 * 1024;
     int fd = get_l0_fd();
-    void *l0_ptr = mmap_alloc(1 << 24, fd); // 申请16M l0内存
-    return 0;
+    if (fd < 0) {
+        const char *path = getenv("SPDK_NVMF_L0_DEVICE");
+        if (path != NULL && path[0] != '\0') {
+            fd = open(path, O_RDWR | O_CLOEXEC);
+        }
+    }
+    if (fd < 0) {
+        perror("open L0 device");
+        return 1;
+    }
+
+    void *addr = mmap_alloc(len, fd);
+    if (addr == NULL) {
+        perror("mmap_alloc");
+        close(fd);
+        return 1;
+    }
+
+    int rc = munmap(addr, len);
+    if (rc != 0) {
+        perror("munmap");
+    }
+    if (close(fd) != 0) {
+        perror("close");
+        return 1;
+    }
+    return rc != 0;
 }
 ```
 
-申请完成后，`vaddr` 在使用语义上就是一段普通内存地址，CPU 可以正常 load/store，也可以传给需要普通指针的读写逻辑。释放时要使用 `munmap()` 并关闭设备 fd，不能直接 `free()`。
+映射成功后，CPU 可以通过返回的指针读写内存。使用完毕后调用 `munmap` 解除映射，
+再关闭设备文件描述符。请勿对映射地址调用 `free`。
 
-### 使用注意事项
+## 修订记录
 
-1. mmap_alloc传入size不超过64M
-
-## 前后台流量场景，使用L0进行精准流控的收益测试
-实际系统中通常同时存在前台读写流量和后台流量（GC流量、副本流量等），在2根内存条配置下，前后台流量争抢L3 Cache空间导致数据频繁下刷至DRAM，内存带宽瓶颈将导致前台业务性能降低。使用L0精确控制流量，前台流量进入L0 Cache中，后台流量进入L3 Cache中，可以减少前后台流量争抢L3 Cache，进而解决内存带宽瓶颈，最终提升前台业务性能。
-### 1. 测试软硬件配置
-- 测试环境：Kunpeng 920新型号（P0上插2根内存条，P1上不保留内存条） 
-- 测试组网：2*200Ge Mellanox ConnectX-7 NIC + 8 V7 SSD，NIC在numa1上，SSD平均分布在numa0/1
-- 内核：kernel-5.10.0_hisi_l0+-140.aarch64.rpm
-- BIOS：L3 share模式，1P2Numa & 关闭die交织
-### 2. 加载 L0 驱动并启用mpam
-
-安装指定内核：
-```bash
-rpm -ivh kernel-5.10.0_hisi_l0+-140.aarch64.rpm
-```
-内核开启mpam
-```bash
-grubby --args="mpam=acpi" --update-kernel=ALL
-```
-安装完成后建议重启，并确认已经进入该 L0 内核：
-```bash
-reboot
-uname -r
-```
-加载 L0 驱动：
-
-```bash
-rmmod hisi_l0
-modprobe hisi_l0 use_hugetlb=0
-export SPDK_NVMF_L0_DEVICE=/dev/hisi_soc_cache_mgmt
-```
-L0 设备路径是 `/dev/hisi_soc_cache_mgmt`。使用下面命令检查设备是否存在，存在则表示驱动已生效：
-```bash
-ll /dev/hisi_soc_cache_mgmt
-```
-挂载mpam
-```bash
-mount -t resctrl resctrl /sys/fs/resctrl/
-```
-### 3. 服务端和客户端编译 SPDK
-
-NVMf RDMA target 需要打开 RDMA：
-
-```bash
-git clone -b dev_L0 https://gitcode.com/boostkit/spdk.git
-cd spdk && ./scripts/pkgdep.sh
-git submodule update --init
-./configure --with-rdma && make -j
-make install
-```
-### 4. 服务端编译lmbench
-```bash
-git clone https://github.com/redrose2100/lmbench.git
-chmod 777 -R lmbench/
-cd lmbench && make
-```
-### 5. 服务端开启IOStash, 参考"1. 编译并加载 io stash"
-
-### 6. 测试前后台流量场景的前台NOF性能（不使能L0）
-step1：启动后台流量
-```bash
-rmdir /sys/fs/resctrl/lmbench && mkdir /sys/fs/resctrl/lmbench
-echo $$ > /sys/fs/resctrl/lmbench/tasks
-vim /sys/fs/resctrl/lmbench/schemata                                # 将后台流量的带宽使用上限限制为40%
-sh start_background_job.sh <bw_mem path>
-```
-step2：不使能L0 Cache，在服务端启动spdk
-```bash
-export SPDK_NVMF_L0_ENABLE=0
-cd <spdk path>
-build/bin/spdk_tgt -m 0xff
-```
-```bash
-cd <spdk path>
-./scripts/rpc.py nvmf_create_transport -t RDMA -q 1024 -m 127 -c 4096 -i 131072 -u 131072 -a 128 -n 320 -b 0
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme0 -t PCIe -a <BDF1>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme1 -t PCIe -a <BDF2>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme2 -t PCIe -a <BDF3>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme3 -t PCIe -a <BDF4>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme4 -t PCIe -a <BDF5>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme5 -t PCIe -a <BDF6>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme6 -t PCIe -a <BDF7>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme7 -t PCIe -a <BDF8>
-./scripts/rpc.py nvmf_create_subsystem nqn.2016-06.io.spdk:cnode1 -a -s SPDK00000000000001 -m 8
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme0n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme1n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme2n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme3n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme4n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme5n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme6n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme7n1
-./scripts/rpc.py nvmf_subsystem_add_listener nqn.2016-06.io.spdk:cnode1 -t RDMA -a <ip1> -s <port1>
-./scripts/rpc.py nvmf_subsystem_add_listener nqn.2016-06.io.spdk:cnode1 -t RDMA -a <ip2> -s <port2>
-```
-其中 `<ip1>/<port1>`、`<ip2>/<port2>` 替换为实际 RDMA 网卡 IP 和端口，可配置多个网口的监听; `<BDF1>`为SSD的PCIE地址。
-
-step3：客户端使用perf下发流量（128K包大小，16并发写），并观测前台业务带宽
-```bash
-cd <spdk path>
-build/examples/perf -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.65.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:1' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.65.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:2' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.65.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:3' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.65.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:4' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.75.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:5' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.75.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:6' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.75.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:7' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.75.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:8' -t 60 -w write -o 131072 -q 16 -c 0xff
-```
-### 7. 测试前后台流量场景的前台NOF性能（使能L0）
-step1：启动后台流量
-```bash
-rmdir /sys/fs/resctrl/lmbench && mkdir /sys/fs/resctrl/lmbench
-echo $$ > /sys/fs/resctrl/lmbench/tasks
-vim /sys/fs/resctrl/lmbench/schemata                                # 将后台流量的带宽使用上限限制为40%
-sh start_background_job.sh <bw_mem path>
-```
-step2：不使能L0 Cache，在服务端启动spdk
-```bash
-export SPDK_NVMF_L0_ENABLE=1
-cd <spdk path>
-build/bin/spdk_tgt -m 0xff
-```
-```bash
-cd <spdk path>
-./scripts/rpc.py nvmf_create_transport -t RDMA -q 1024 -m 127 -c 4096 -i 131072 -u 131072 -a 128 -n 320 -b 0
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme0 -t PCIe -a <BDF1>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme1 -t PCIe -a <BDF2>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme2 -t PCIe -a <BDF3>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme3 -t PCIe -a <BDF4>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme4 -t PCIe -a <BDF5>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme5 -t PCIe -a <BDF6>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme6 -t PCIe -a <BDF7>
-./scripts/rpc.py bdev_nvme_attach_controller -b Nvme7 -t PCIe -a <BDF8>
-./scripts/rpc.py nvmf_create_subsystem nqn.2016-06.io.spdk:cnode1 -a -s SPDK00000000000001 -m 8
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme0n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme1n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme2n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme3n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme4n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme5n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme6n1
-./scripts/rpc.py nvmf_subsystem_add_ns nqn.2016-06.io.spdk:cnode1 Nvme7n1
-./scripts/rpc.py nvmf_subsystem_add_listener nqn.2016-06.io.spdk:cnode1 -t RDMA -a <ip1> -s <port1>
-./scripts/rpc.py nvmf_subsystem_add_listener nqn.2016-06.io.spdk:cnode1 -t RDMA -a <ip2> -s <port2>
-```
-其中 `<ip1>/<port1>`、`<ip2>/<port2>` 替换为实际 RDMA 网卡 IP 和端口，可配置多个网口的监听；`<BDF1>`为SSD的PCIE地址。
-
-step3：客户端使用perf下发流量（128K包大小，16并发写），并观测前台业务带宽
-```bash
-cd <spdk path>
-build/examples/perf -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.65.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:1' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.65.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:2' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.65.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:3' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.65.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:4' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.75.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:5' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.75.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:6' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.75.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:7' -r 'trtype:RDMA adrfam:IPv4 traddr:192.168.75.87 trsvcid:4420 subnqn:nqn.2016-06.io.spdk:cnode1 ns:8' -t 60 -w write -o 131072 -q 16 -c 0xff
-```
-### 8. 对比前后台流量场景下，使用L0 Cache前后，前台业务带宽的变化情况
+| 文档版本 | 发布日期 | 修改说明 |
+| --- | --- | --- |
+| 01 | 2026-12-30 | 第一次正式发布。 |
