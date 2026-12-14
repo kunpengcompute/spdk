@@ -16,7 +16,11 @@
 
 ## 使能前后方案对比
 
-![io stash 使能前后对比](figures/iostash_enablement_comparison.png)
+下图对比了相同网络流量下，KVC 存储节点的网卡和 SSD 通过 DMA 读写数据的路径。
+左图中，网卡和 SSD 都访问 DDR。在图示的混合读写场景中，两者合计占用的 DDR 带宽为网络带宽的 4 倍。
+右图中，同时启用 io stash 和 L0 后，网卡和 SSD 通过 L3 缓存交换数据，缓存命中时可减少对 DDR 的访问。
+
+![启用 io stash 和 L0 前后的 DMA 数据路径对比](figures/iostash_enablement_comparison.png)
 
 ## BIOS 设置
 
