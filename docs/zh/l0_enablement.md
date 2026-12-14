@@ -17,10 +17,19 @@
 
 ## BIOS 设置
 
-在 BIOS 中依次选择 `Advanced`、`Performance Config` 和 `Cache Mode`。
-将 `Cache Mode` 设置为 `in:share out:share`，保存后重启系统。
+进入 BIOS，按以下路径找到缓存模式设置。
 
-## 1. 编译 SPDK
+```output
+Advanced -> Performance Config -> Cache Mode
+```
+
+将 `Cache Mode` 设置为以下值，保存后重启系统。
+
+```output
+in:share out:share
+```
+
+## 编译 SPDK
 
 以下两种方式任选其一。使用 L0 时，Linux 系统头文件 `<sys/mman.h>` 必须提供
 `MAP_FIXED_NOREPLACE`，运行内核也需要支持该标志。可在编译前执行以下检查。
@@ -32,7 +41,7 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
 
 如果没有输出，请检查编译工具链和系统开发头文件。请勿将该标志替换为 `MAP_FIXED`。
 
-### 方式一：在 SPDK v23.01.1 上应用补丁
+### 在 SPDK v23.01.1 上应用补丁
 
 将本仓库 `master` 分支根目录下的 [L0 补丁](../../spdk_v23.01.1_dev_L0.patch)
 保存到工作目录。在该目录执行以下命令，获取 SPDK 基线并应用补丁。
@@ -49,7 +58,7 @@ git apply --check "$patch_file" && git apply "$patch_file"
 如果补丁已放在 SPDK 源码根目录，将 `patch_file` 改为 `./spdk_v23.01.1_dev_L0.patch`。
 补丁只需应用一次。
 
-### 方式二：获取 BoostKit 的 dev_L0 分支
+### 获取 BoostKit 的 dev_L0 分支
 
 ```bash
 git clone -b dev_L0 --single-branch https://gitcode.com/boostkit/spdk.git
@@ -82,9 +91,9 @@ disks="0000:5d:00.0 0000:5e:00.0 0000:5f:00.0 0000:60:00.0"
 sudo HUGEMEM=4096 PCI_ALLOWED="$disks" ./scripts/setup.sh
 ```
 
-## 2. 单独使能并测试 io stash
+## 单独使能并测试 io stash
 
-### 2.1 编译并加载 io stash
+### 编译并加载 io stash
 
 在工作目录中获取并编译 `cache_stash` 模块。
 
@@ -97,9 +106,13 @@ echo 1 | sudo tee /sys/kernel/cache_stash/llc_enable
 cat /sys/kernel/cache_stash/llc_enable
 ```
 
-最后一条命令输出 `1` 表示已启用 LLC stash。
+最后一条命令显示以下结果时，表示已启用 LLC stash。
 
-### 2.2 启动 spdk_tgt
+```output
+1
+```
+
+### 启动 spdk_tgt
 
 在服务端使用具备设备访问权限的账号启动 Target。示例使用逻辑核 0～7，请根据网卡和测试盘的位置调整核掩码。
 
@@ -108,7 +121,7 @@ unset SPDK_NVMF_L0_ENABLE
 ./build/bin/spdk_tgt -m 0xff
 ```
 
-### 2.3 配置 NVMe-oF RDMA Target
+### 配置 NVMe-oF RDMA Target
 
 在服务端另开终端，进入 SPDK 源码根目录。将示例中的 PCI 地址、两个 RDMA 网口的 IP 地址和端口替换为实际值。
 以下命令创建 RDMA transport、四个 NVMe 控制器、一个子系统、四个命名空间和两个监听地址。
@@ -136,7 +149,7 @@ done
 ./scripts/rpc.py nvmf_subsystem_add_listener "$nqn" -t RDMA -a "$ip2" -s "$port2"
 ```
 
-### 2.4 在客户端运行 perf
+### 在客户端运行 perf
 
 在客户端设置与服务端一致的监听地址、端口和子系统名称。以下示例使用 128KB 的块大小读 60 秒。
 通过 `-q` 调整每个命名空间的请求并发数。
@@ -155,7 +168,7 @@ rdma2="trtype:RDMA adrfam:IPv4 traddr:$ip2 trsvcid:$port2 subnqn:$nqn"
     -o 131072 -q 1 -w read -t 60 -c 0xF
 ```
 
-### 2.5 测试数据参考
+### 测试数据参考
 
 以下数据由内部测试工具测得。测试使用 4 块华为 V6 盘和一张双端口 100GbE CX6 网卡，
 `spdk_tgt` 绑定 8 个核。使用 SPDK perf 复测时，相同并发下的端到端带宽可能有所差异。
@@ -174,9 +187,9 @@ rdma2="trtype:RDMA adrfam:IPv4 traddr:$ip2 trsvcid:$port2 subnqn:$nqn"
 在本次测试中，启用 io stash 后，每盘并发数不超过 32 时，后端总带宽明显低于客户端带宽。
 在读测试中，每盘并发数从 32 增至 64 时，后端写带宽从 2.06GB/s 增至 14.9GB/s。
 
-## 3. 叠加使能并测试 L0
+## 叠加使能并测试 L0
 
-### 3.1 加载 L0 驱动
+### 加载 L0 驱动
 
 以下以 openEuler 22.03 LTS SP4 的测试内核为例。确认内核包适用于当前服务器后，以 root 身份安装。
 
@@ -199,7 +212,7 @@ done
 如果两个节点均不存在，请先检查内核版本和驱动加载结果。
 启动 `spdk_tgt` 的账号需要具有设备读写权限。
 
-### 3.2 设置 L0 设备并启动 Target
+### 设置 L0 设备并启动 Target
 
 SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK_NVMF_L0_DEVICE`。
 如果内核只提供 `/dev/hisi_soc_cache_mgmt`，必须在启动前执行以下命令。
@@ -218,9 +231,10 @@ export SPDK_NVMF_L0_ENABLE=1
 
 切换终端后需重新设置环境变量。修改环境变量不会改变已运行进程的缓冲池。
 
-### 3.3 配置并验证 RDMA transport
+### 配置并验证 RDMA transport
 
-在服务端另一终端中执行第 2.3 节的 RPC 命令。创建 transport 后，先核对返回的
+在服务端另一终端中执行“配置 NVMe-oF RDMA Target”一节的 RPC 命令。
+创建 transport 后，先核对返回的
 `io_unit_size` 和 `num_shared_buffers` 是否与 `-u` 和 `-n` 一致。
 
 ```bash
@@ -241,7 +255,7 @@ grep -E '/dev/(hisi_l0|hisi_soc_cache_mgmt)( |$)' "/proc/$pid/maps"
 `Unable to allocate L0-backed buffer pool for transport RDMA`，
 说明 L0 缓冲池分配失败。当前补丁不再打印分配成功日志。
 
-### 3.4 计算缓冲池大小与并发上限
+### 计算缓冲池大小与并发上限
 
 建议将共享缓冲区的有效容量 `u × n` 控制在 60MiB 以内。
 其中 `u` 是 `-u` 指定的单个缓冲区字节数，`n` 是 `-n` 指定的共享缓冲区数量。
@@ -265,12 +279,12 @@ grep -E '/dev/(hisi_l0|hisi_soc_cache_mgmt)( |$)' "/proc/$pid/maps"
 此时有效容量为 2MiB，建议总在途数据量不超过 1MiB。
 使用 8 块盘和 32KB 的块大小时，每盘并发数最多为 4，即 `8 × 4 × 32768 = 1048576` 字节。
 
-## 4. 对比后台流量下的前台业务带宽
+## 对比后台流量下的前台业务带宽
 
 后台垃圾回收和副本复制等流量会与前台读写争用 L3 缓存，增加 DRAM 访问量。
 本测试让后台流量使用 L3 缓存，对比前台流量启用 L0 前后的写带宽。两轮测试均启用 io stash。
 
-### 4.1 测试环境
+### 测试环境
 
 - 处理器为鲲鹏 920 新型号，P0 安装 2 根内存条，P1 不安装内存条。
 - 网卡为双端口 200GbE Mellanox ConnectX-7，位于 NUMA 节点 1。
@@ -278,9 +292,9 @@ grep -E '/dev/(hisi_l0|hisi_soc_cache_mgmt)( |$)' "/proc/$pid/maps"
 - 内核版本为 `5.10.0-344.0.0.245.oe2203sp4.aarch64`。
 - BIOS 使用 L3 share 模式和 1P2NUMA 配置，关闭 Die 交织。
 
-### 4.2 加载驱动并启用 MPAM
+### 加载驱动并启用 MPAM
 
-按第 3.1 节安装测试内核。在测试服务器上以 root 身份执行以下命令，启用 MPAM 后重启。
+按“加载 L0 驱动”一节安装测试内核。在测试服务器上以 root 身份执行以下命令，启用 MPAM 后重启。
 
 ```bash
 grubby --args="mpam=acpi" --update-kernel=ALL
@@ -298,12 +312,13 @@ ls -l /dev/hisi_soc_cache_mgmt
 mountpoint -q /sys/fs/resctrl || mount -t resctrl resctrl /sys/fs/resctrl
 ```
 
-### 4.3 准备 SPDK 和 io stash
+### 准备 SPDK 和 io stash
 
-按第 1 节在服务端和客户端编译 SPDK，并在服务端将 8 块测试盘的 PCI 地址加入 `PCI_ALLOWED`。
-按第 2.1 节启用 io stash。两轮测试使用相同的核掩码、设备、监听地址和后台负载。
+按“编译 SPDK”一节在服务端和客户端编译 SPDK。
+在服务端将 8 块测试盘的 PCI 地址加入 `PCI_ALLOWED`。
+按“编译并加载 io stash”一节启用 io stash。两轮测试使用相同的核掩码、设备、监听地址和后台负载。
 
-### 4.4 在服务端编译 lmbench
+### 在服务端编译 lmbench
 
 使用普通用户在自己的工作目录中编译。优先使用已审核的源码。以下示例沿用测试所用的 lmbench 仓库，
 并固定到指定提交。请先核对源码及构建脚本，保留目录的默认访问权限。
@@ -318,7 +333,7 @@ find "$PWD/bin" -type f -name bw_mem
 
 记录 `bw_mem` 所在目录的绝对路径。后台脚本使用 `numactl`，请确认服务端已安装该工具。
 
-### 4.5 启动后台流量
+### 启动后台流量
 
 在服务端单独打开一个普通用户终端，进入 SPDK 源码根目录。
 确认分组未被其他业务占用后，创建或复用本次测试的 resctrl 分组，查看当前配置。
@@ -339,7 +354,7 @@ sudo cat "$group/schemata"
 echo "$$" | sudo tee "$group/tasks"
 ```
 
-将下方示例路径替换为第 4.4 节记录的目录，再以普通用户启动后台任务。
+将下方示例路径替换为“在服务端编译 lmbench”一节记录的目录，再以普通用户启动后台任务。
 
 ```bash
 bw_dir=/path/to/lmbench/bin/platform
@@ -351,7 +366,7 @@ test -x "$bw_dir/bw_mem" &&
 确认这些 CPU 核和内存节点可用。两轮测试期间保持同一组后台任务运行，避免重复启动。
 在分组外的独立终端启动前台业务，以免前台任务继承后台带宽限制。
 
-### 4.6 测量未启用 L0 时的前台写带宽
+### 测量未启用 L0 时的前台写带宽
 
 在服务端启动未启用 L0 的 Target。
 
@@ -385,7 +400,7 @@ done
 ```
 
 以下写测试会覆盖测试盘上的数据。请确认 8 个命名空间均可用于写测试。
-在客户端按第 2.4 节设置 `rdma1` 和 `rdma2`，确保地址与本轮服务端配置一致。
+在客户端按“在客户端运行 perf”一节设置 `rdma1` 和 `rdma2`，确保地址与本轮服务端配置一致。
 执行 60 秒的写测试，块大小为 128KB，每盘并发数为 16，记录客户端总写带宽。
 
 ```bash
@@ -397,10 +412,10 @@ done
     -t 60 -w write -o 131072 -q 16 -c 0xff
 ```
 
-### 4.7 测量启用 L0 时的前台写带宽
+### 测量启用 L0 时的前台写带宽
 
 客户端测试结束后，停止上一轮的 `spdk_tgt`。保持后台负载不变。
-本例使用 `/dev/hisi_soc_cache_mgmt`，请根据第 3.2 节检查设备路径。
+本例使用 `/dev/hisi_soc_cache_mgmt`，请根据“设置 L0 设备并启动 Target”一节检查设备路径。
 
 ```bash
 export SPDK_NVMF_L0_DEVICE=/dev/hisi_soc_cache_mgmt
@@ -408,16 +423,15 @@ export SPDK_NVMF_L0_ENABLE=1
 ./build/bin/spdk_tgt -m 0xff
 ```
 
-重新执行第 4.6 节的服务端 RPC 命令，按第 3.3 节确认设备映射。
+重新执行“测量未启用 L0 时的前台写带宽”一节的服务端 RPC 命令。
+按“配置并验证 RDMA transport”一节确认设备映射。
 使用相同的客户端 perf 命令再次测试，记录总写带宽。
 
-### 4.8 对比结果
+### 对比结果
 
-以未启用 L0 的总写带宽为基准，按下式计算带宽变化率。两次测量使用相同的带宽单位。
+以未启用 L0 时的总写带宽为基准，两次测量使用相同的带宽单位。
 
-```text
-带宽变化率 = (启用 L0 后的带宽 - 未启用 L0 时的带宽) / 未启用 L0 时的带宽 × 100%
-```
+带宽变化率 =（启用 L0 后的带宽 − 基准带宽）÷ 基准带宽 × 100%。
 
 测试结束后，停止本次测试启动的后台任务和 Target，退出加入后台分组的终端。
 
