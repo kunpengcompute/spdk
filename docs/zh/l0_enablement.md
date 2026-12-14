@@ -53,7 +53,7 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
 - 如需跟踪开发进展，请直接获取 BoostKit 的 `dev_L0` 分支，无需再次应用补丁。
   该分支会持续更新，测试时请记录所用的提交 ID。
 
-无论选择哪种方式，都请按“编译并准备 NVMe 设备”一节先安装 RDMA 依赖，再编译 SPDK。
+无论选择哪种方式，都请按[编译并准备 NVMe 设备](#编译并准备-nvme-设备)一节先安装 RDMA 依赖，再编译 SPDK。
 
 ### 在 SPDK v23.01.1 上应用补丁
 
@@ -86,7 +86,7 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
    git apply --check "$patch_file" && git apply "$patch_file"
    ```
 
-   补丁应用成功后，跳过“获取 BoostKit 的 dev_L0 分支”，直接执行“编译并准备 NVMe 设备”中的步骤。
+   补丁应用成功后，无需再获取开发分支。请直接执行[编译并准备 NVMe 设备](#编译并准备-nvme-设备)中的步骤。
 
 ### 获取 BoostKit 的 dev_L0 分支
 
@@ -285,21 +285,23 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
 
 ### 加载 L0 驱动
 
-以下以 openEuler 22.03 LTS SP4 的测试内核为例。
+以下以 openEuler 22.03 LTS SP4（AArch64）为例。示例内核包已包含 `hisi_l0` 驱动。
 
-1. 确认内核包适用于当前服务器后，以 root 身份安装。
+1. 从 openEuler 官方更新仓库下载[内核安装包][l0-kernel]，并在服务端进入安装包所在目录。
+
+2. 确认内核包适用于当前服务器后，以 root 身份安装。
 
    ```bash
    rpm -ivh kernel-5.10.0-344.0.0.245.oe2203sp4.aarch64.rpm
    ```
 
-2. 重启服务器，确认已进入目标内核。
+3. 重启服务器，确认已进入目标内核。
 
    ```bash
    uname -r
    ```
 
-3. 加载 L0 驱动，检查系统实际提供的设备节点。
+4. 加载 L0 驱动，检查系统实际提供的设备节点。
 
    ```bash
    modprobe hisi_l0
@@ -312,6 +314,8 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
 
    如果两个节点均不存在，请先检查内核版本和驱动加载结果。
    启动 `spdk_tgt` 的账号需要具有设备读写权限。
+
+[l0-kernel]: https://repo.openeuler.org/openEuler-22.03-LTS-SP4/update/aarch64/Packages/kernel-5.10.0-344.0.0.245.oe2203sp4.aarch64.rpm
 
 ### 设置 L0 设备并启动 Target
 
@@ -343,7 +347,8 @@ SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK
 
 ### 配置并验证 RDMA transport
 
-1. 在服务端另开终端，进入 SPDK 源码根目录，执行“配置 NVMe-oF RDMA Target”一节的 RPC 命令。
+1. 在服务端另开终端，进入 SPDK 源码根目录。
+   执行[配置 NVMe-oF RDMA Target](#配置-nvme-of-rdma-target)一节的 RPC 命令。
 
 2. 查询 RDMA transport 配置，核对 `io_unit_size` 和 `num_shared_buffers`
    是否分别与 `-u` 和 `-n` 一致。
@@ -410,7 +415,8 @@ SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK
 
 ### 加载驱动并启用 MPAM
 
-1. 按“加载 L0 驱动”一节安装测试内核。以 root 身份执行以下命令，启用 MPAM。
+1. 如果尚未安装示例内核，请下载[内核安装包][l0-kernel]，按[加载 L0 驱动](#加载-l0-驱动)一节的步骤 2 安装。
+   以 root 身份执行以下命令，启用 MPAM。
 
    ```bash
    grubby --args="mpam=acpi" --update-kernel=ALL
@@ -440,11 +446,11 @@ SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK
 
 ### 准备 SPDK 和 io stash
 
-1. 按“编译 SPDK”一节在服务端和客户端编译 SPDK。
+1. 按[编译 SPDK](#编译-spdk)一节在服务端和客户端编译 SPDK。
 
 2. 在服务端准备 NVMe 设备时，将 8 块测试盘的 PCI 地址加入 `PCI_ALLOWED`。
 
-3. 按“编译并加载 io stash”一节在服务端启用 io stash。
+3. 按[编译并加载 io stash](#编译并加载-io-stash)一节在服务端启用 io stash。
 
 两轮测试使用相同的核掩码、设备、监听地址和后台负载。
 
@@ -501,7 +507,7 @@ SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK
    echo "$$" | sudo tee "$group/tasks"
    ```
 
-4. 将下方示例路径替换为“在服务端编译 lmbench”一节记录的目录，再以普通用户启动后台任务。
+4. 将下方示例路径替换为[在服务端编译 lmbench](#在服务端编译-lmbench)一节记录的目录，再以普通用户启动后台任务。
 
    ```bash
    bw_dir=/path/to/lmbench/bin/platform
@@ -554,7 +560,7 @@ SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK
    ./scripts/rpc.py nvmf_subsystem_add_listener "$nqn" -t RDMA -a "$ip2" -s "$port2"
    ```
 
-5. 在客户端进入 SPDK 源码根目录，按“在客户端运行 perf”一节设置 `rdma1` 和 `rdma2`，
+5. 在客户端进入 SPDK 源码根目录，按[在客户端运行 perf](#在客户端运行-perf)一节设置 `rdma1` 和 `rdma2`，
    确保地址与本轮服务端配置一致。
 
 6. **写测试会覆盖测试盘上的数据。** 请确认 8 个命名空间均可用于写测试。
@@ -573,7 +579,7 @@ SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK
 
 1. 客户端测试结束后，停止上一轮的 `spdk_tgt`。保持后台负载不变。
 
-2. 按“设置 L0 设备并启动 Target”一节检查设备路径，启用 L0 并重新启动 Target。
+2. 按[设置 L0 设备并启动 Target](#设置-l0-设备并启动-target)一节检查设备路径，启用 L0 并重新启动 Target。
    本例使用 `/dev/hisi_soc_cache_mgmt`。
 
    ```bash
@@ -582,8 +588,8 @@ SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK
    ./build/bin/spdk_tgt -m 0xff
    ```
 
-3. 重新执行“测量未启用 L0 时的前台写带宽”一节的服务端 RPC 命令。
-   按“配置并验证 RDMA transport”一节确认设备映射。
+3. 重新执行[测量未启用 L0 时的前台写带宽](#测量未启用-l0-时的前台写带宽)一节的服务端 RPC 命令。
+   按[配置并验证 RDMA transport](#配置并验证-rdma-transport)一节确认设备映射。
 
 4. 使用相同的客户端 perf 命令再次测试，记录总写带宽。
 
