@@ -191,14 +191,15 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
 
 ### 配置 NVMe-oF RDMA Target
 
+文中的 IP 地址仅用于示例。请在服务端和客户端将其替换为服务端两个 RDMA 网口的实际地址。
 本文的子系统示例使用 `-a` 允许任意主机连接，仅适用于隔离的测试网络。
 
 1. 在服务端另开终端，进入 SPDK 源码根目录。按实际组网设置两个 RDMA 网口的 IP 地址和端口，
    并指定子系统名称。
 
    ```bash
-   ip1=192.168.65.87
-   ip2=192.168.75.87
+   ip1=192.0.2.10
+   ip2=198.51.100.10
    port1=4420
    port2=4420
    nqn=nqn.2016-06.io.spdk:cnode1
@@ -243,8 +244,8 @@ printf '#include <sys/mman.h>\n' | cc -D_GNU_SOURCE -dM -E - |
 2. 设置与服务端一致的监听地址、端口和子系统名称，并生成两个 RDMA 连接参数。
 
    ```bash
-   ip1=192.168.65.87
-   ip2=192.168.75.87
+   ip1=192.0.2.10
+   ip2=198.51.100.10
    port1=4420
    port2=4420
    nqn=nqn.2016-06.io.spdk:cnode1
@@ -533,14 +534,14 @@ SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK
    ```bash
    bdfs=(0000:5d:00.0 0000:5e:00.0 0000:5f:00.0 0000:60:00.0
          0000:61:00.0 0000:62:00.0 0000:63:00.0 0000:64:00.0)
-   ip1=192.168.65.87
-   ip2=192.168.75.87
+   ip1=192.0.2.10
+   ip2=198.51.100.10
    port1=4420
    port2=4420
    nqn=nqn.2016-06.io.spdk:cnode1
    ```
 
-3. 创建 RDMA transport 和子系统。以下配置提供 40MiB 有效缓冲容量。
+3. 创建 RDMA transport 和子系统。以下配置的有效缓冲容量为 `131072 × 320 = 41943040` 字节，即 40MiB。
 
    ```bash
    ./scripts/rpc.py nvmf_create_transport -t RDMA -q 1024 -m 127 -c 4096 \
