@@ -1,15 +1,18 @@
 diff --git a/doc/l0_enablement.md b/doc/l0_enablement.md
 new file mode 100644
-index 000000000..57e54d694
+index 000000000..693248d72
 --- /dev/null
 +++ b/doc/l0_enablement.md
-@@ -0,0 +1,746 @@
+@@ -0,0 +1,764 @@
 +# 在 SPDK Target 上使能 io stash 和 L0
 +
 +本文介绍如何在 NVMe over Fabrics（NVMe-oF）RDMA Target 上启用 io stash 和 L0，
 +并用 SPDK perf 测量前台业务带宽。
-+建议将 `spdk_tgt` 绑定到同一颗物理 CPU 的核上，在该 CPU 的本地内存中分配大页，
-+并选用连接到该 CPU 的网卡和 NVMe 盘，以减少跨处理器访问。
++
++> ![说明](public_sys-resources/icon-note.gif) **说明：**
++>
++> 建议将 `spdk_tgt` 绑定到同一颗物理 CPU 的核上，在该 CPU 的本地内存中分配大页，
++> 并选用连接到该 CPU 的网卡和 NVMe 盘，以减少跨处理器访问。
 +
 +## 推荐启用策略
 +
@@ -19,7 +22,9 @@ index 000000000..57e54d694
 +如果后端内存带宽仍是瓶颈，再叠加启用 L0。此时需要加载 L0 驱动，并重新编译带 L0 补丁的 SPDK。
 +建议先用 128KB 的 I/O 块和较低的并发数验证链路、带宽与稳定性，再逐步提高并发数。
 +
-+除非步骤中要求另开终端或重启系统，同一小节的命令请在同一个 Bash 终端中依次执行，以保留工作目录和变量。
++> ![说明](public_sys-resources/icon-note.gif) **说明：**
++>
++> 除非步骤中要求另开终端或重启系统，同一小节的命令请在同一个 Bash 终端中依次执行，以保留工作目录和变量。
 +
 +## 使能前后方案对比
 +
@@ -48,7 +53,7 @@ index 000000000..57e54d694
 +
 +## 编译 SPDK
 +
-+> **说明：**
++> ![说明](public_sys-resources/icon-note.gif) **说明：**
 +>
 +> 使用 L0 时，Linux 系统头文件 `<sys/mman.h>` 必须提供 `MAP_FIXED_NOREPLACE`，
 +> 运行内核也需要支持该标志。编译前可执行以下命令检查头文件。
@@ -206,8 +211,10 @@ index 000000000..57e54d694
 +
 +### 配置 NVMe-oF RDMA Target
 +
-+文中的 IP 地址仅用于示例。请在服务端和客户端将其替换为服务端两个 RDMA 网口的实际地址。
-+本文的子系统示例使用 `-a` 允许任意主机连接，仅适用于隔离的测试网络。
++> ![说明](public_sys-resources/icon-note.gif) **说明：**
++>
++> 文中的 IP 地址仅用于示例。请在服务端和客户端将其替换为服务端两个 RDMA 网口的实际地址。
++> 本文的子系统示例使用 `-a` 允许任意主机连接，仅适用于隔离的测试网络。
 +
 +1. 在服务端另开终端，进入 SPDK 源码根目录。按实际组网设置两个 RDMA 网口的 IP 地址和端口，
 +   并指定子系统名称。
@@ -281,8 +288,11 @@ index 000000000..57e54d694
 +### 测试数据参考
 +
 +以下数据由内部测试工具测得。测试使用 4 块华为 V6 盘和一张双端口 100GbE CX6 网卡，
-+`spdk_tgt` 绑定 8 个核。使用 SPDK perf 复测时，相同并发下的端到端带宽可能有所差异。
-+表中带宽的单位为 GB/s。
++`spdk_tgt` 绑定 8 个核。表中带宽的单位为 GB/s。
++
++> ![说明](public_sys-resources/icon-note.gif) **说明：**
++>
++> 使用 SPDK perf 复测时，相同并发下的端到端带宽可能有所差异。
 +
 +| 盘数 | 读写模式 | 块大小 | 每盘请求并发 | 客户端读带宽 | 客户端写带宽 | 后端读带宽 | 后端写带宽 | 后端总带宽 |
 +| --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -335,7 +345,9 @@ index 000000000..57e54d694
 +
 +### 设置 L0 设备并启动 Target
 +
-+SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK_NVMF_L0_DEVICE`。
++> ![说明](public_sys-resources/icon-note.gif) **说明：**
++>
++> SPDK 先尝试打开 `/dev/hisi_l0`。仅当打开失败时，才会读取 `SPDK_NVMF_L0_DEVICE`。
 +
 +1. 停止上一轮测试的 Target。在服务端同一终端中完成后续设置和启动操作。
 +
@@ -359,7 +371,9 @@ index 000000000..57e54d694
 +   ./build/bin/spdk_tgt -m 0xff
 +   ```
 +
-+切换终端后需重新设置环境变量。修改环境变量不会改变已运行进程的缓冲池。
++> ![说明](public_sys-resources/icon-note.gif) **说明：**
++>
++> 切换终端后需重新设置环境变量。修改环境变量不会改变已运行进程的缓冲池。
 +
 +### 配置并验证 RDMA transport
 +
@@ -388,9 +402,11 @@ index 000000000..57e54d694
 +
 +   启用 L0 后，应能看到对应的设备映射。使用其他设备路径时，请相应调整匹配条件。
 +
-+若未找到映射，请检查启动环境、设备权限和服务端错误日志。若出现
-+`Unable to allocate L0-backed buffer pool for transport RDMA`，
-+说明 L0 缓冲池分配失败。当前补丁不再打印分配成功日志。
++> ![说明](public_sys-resources/icon-note.gif) **说明：**
++>
++> 若未找到映射，请检查启动环境、设备权限和服务端错误日志。若出现
++> `Unable to allocate L0-backed buffer pool for transport RDMA`，
++> 说明 L0 缓冲池分配失败。当前补丁不再打印分配成功日志。
 +
 +### 计算缓冲池大小与并发上限
 +
@@ -531,8 +547,10 @@ index 000000000..57e54d694
 +       sh scripts/l0_precise_flow_control/start_background_job.sh "$bw_dir"
 +   ```
 +
-+两轮测试期间保持同一组后台任务运行，避免重复启动。
-+在分组外的独立终端启动前台业务，以免前台任务继承后台带宽限制。
++> ![说明](public_sys-resources/icon-note.gif) **说明：**
++>
++> 两轮测试期间保持同一组后台任务运行，避免重复启动。
++> 在分组外的独立终端启动前台业务，以免前台任务继承后台带宽限制。
 +
 +### 测量未启用 L0 时的前台写带宽
 +
@@ -821,6 +839,37 @@ index 000000000..e0adc1b87
 +
 +Small in-capsule writes do not have a separate data RDMA transfer, so they do
 +not contribute to `write.data_rdma`.
+diff --git a/doc/public_sys-resources/icon-note.gif b/doc/public_sys-resources/icon-note.gif
+new file mode 100644
+index 0000000000000000000000000000000000000000..db3995e34b6644fc11c916ffe69c7cb5512610d8
+GIT binary patch
+literal 2052
+zcmZ?wbhEHblx7fP_|5<VckbQUvTaLET}@0>OiEIUi<66tl#Gp)&5>hASlC!h%uJRn
+zTQX<foIU&YJbCt{q^QKi$b^N7MMqCZMM-7Nx-~vtJ|aRQDQPJoK_N17GCf^AF>x_h
+zE?sePbLr{pdGqegmv3Kcs%li!R7Au?rc9f{!^P9m)^g_DnJd?>fbAb8Mnho0LO}69
+zcZ6?%f=gmaB9OMRuP8`N&Q2{+NJ>r5%(GQ`zk9!uLS~AsQn;zFfp39xYDT6<RZ(hi
+zm0w75Rd%vvijuvZf=z{0MQ%ZEYDuC(MQ%=Bu~mhwQesMeQmPe@4HDK@QUEI{$+lH;
+z1W71>>~zjAN>wn`GuBNuFf>#!Gt)CPF*P$Y)KM@pFf`IP03tJ8LlY}gGb<x=1t?Gg
+z+E$d3W)<Y(2DJ;wvsKC{DJihh*Do(G*DE*H%P&gTH?*|01esxEqzhD`TU?n}l31ae
+zSF8*(!6mggxhS)sBr`ux0c2ugQhsTPtrF0s5HI8wz>Uo-)&qM-FF8L~zap_f-%!s0
+z<RzFwUtj!6b93RUi%Wu15$?rmaB)awL8^XGYH@yPQF1C!xiZMA0xRdD)WnkfqLBRj
+z99Sp@WaO9R7iZ)bC^!e3DQJXe=B4D97i)sm`}$gW<`tJD<|U_ky4WfKP0-8COtCVz
+zG%#{<b#XPZFf%tabOjc6mX@w2E*1u6hGvFN28J-bF8Rr&xv6<2Fuf@Vy>2-5f|5dR
+z0nlcb)S}F?)D*X({9FaFm#s2!yTuu&c~HG6xZUD{Q?EYIG5Vm0MT%&c5HR(CnDAr^
+z<iHbtY927P7Xgzs<Ntqu|NQ>-^T+pZU%!0*^zp;{cW>Xke)aOj^Jh<=Jbv`>!To!8
+z@7%t1^TzdSSFc>Ybn(LZb7#+-K6UcM@nc7i96ogL!2W%E_w3%abI0~=Teoc9v~k1w
+zb!*qGUbS+?@?}exEMBy5!Tfo1=ggipbH?;(Q>RRxG;u<IUvE!$S7%3iTWd>mQ)5GY
+zU2RQuRb@qaS!qdeQDH%TUT#iyR%S+eT53viQer}UTx?8qRAfYWSZGLaP+)++pRbR%
+zm#2rjo2!enlcR&Zovn?vm8FHbnW>4fk)eUUp019zmZpZfnyQMjlA?mVoUDwrl%#~X
+zn5c-bke~oRA1@C#7bgch8!HPl6C(qI;!hSJ$-tlkB0%*e1IJMYMh+Q|4GRu7a|mn2
+zoY=6?xkW(5V@kp!76uU!H7|z=N{StvtQ>6uhKC#&nm9eCICwN3W@u)&lDP8V;bBKk
+z<~Xq>1x3%>Ca@L0QaN#1p>@7_vD8~nk<5Ul)-(BRxV9{~u+(jCRI69WDu-2`?S5am
+z7~TYLj6XT+ZdalMBeNtM$At}w>3(dC*Mz1RG#+YT<J02VP|(<Lmytz7<3PaF1x>8X
+q5+)m7KX7b1*{<l4VPnw1aD?@ZltqKWmxtRq<yOU=-Bs$qU=09CkNuti
+
+literal 0
+HcmV?d00001
+
 diff --git a/docs/superpowers/plans/qdlimit-nvmf-rdma.md b/docs/superpowers/plans/qdlimit-nvmf-rdma.md
 new file mode 100644
 index 000000000..0c2868898
