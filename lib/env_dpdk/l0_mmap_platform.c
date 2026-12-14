@@ -13,6 +13,10 @@
 #include <unistd.h>
 #include <errno.h>
 
+#ifndef MAP_FIXED_NOREPLACE
+#error "L0 requires Linux system headers that define MAP_FIXED_NOREPLACE in <sys/mman.h>"
+#endif
+
 #define L0_DEV "/dev/hisi_l0"
 #define L0_ALIGN (2UL * 1024UL * 1024UL)
 #define L0_RETRY_MAX 5

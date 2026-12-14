@@ -468,6 +468,12 @@
    ls -l /dev/hisi_soc_cache_mgmt
    ```
 
+   > ![说明](public_sys-resources/icon-note.gif) **说明：**
+   >
+   > 内核模块名和设备节点名可以不同。本例中，`rmmod` 和 `modprobe` 使用模块名 `hisi_l0`，
+   > SPDK 通过设备节点 `/dev/hisi_soc_cache_mgmt` 访问 L0。
+   > 如果系统提供的设备节点为 `/dev/hisi_l0`，请检查该节点，并按[设置 L0 设备并启动 Target](#设置-l0-设备并启动-target)一节配置 SPDK。
+
 4. 挂载 resctrl 文件系统。
 
    ```bash
@@ -650,6 +656,10 @@ SPDK 在 `spdk_l0_region_create` 中处理备用设备路径。
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifndef MAP_FIXED_NOREPLACE
+#error "L0 requires Linux system headers that define MAP_FIXED_NOREPLACE in <sys/mman.h>"
+#endif
 
 #define L0_DEV "/dev/hisi_l0"
 #define L0_ALIGN (2UL * 1024UL * 1024UL)
