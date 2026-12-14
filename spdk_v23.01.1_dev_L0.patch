@@ -1,12 +1,13 @@
 diff --git a/doc/l0_enablement.md b/doc/l0_enablement.md
 new file mode 100644
-index 000000000..fda036261
+index 000000000..ef5331871
 --- /dev/null
 +++ b/doc/l0_enablement.md
-@@ -0,0 +1,745 @@
+@@ -0,0 +1,746 @@
 +# 在 SPDK Target 上使能 io stash 和 L0
 +
-+本文介绍如何在 NVMe-oF RDMA Target 上启用 io stash 和 L0，并用 SPDK perf 测量前台业务带宽。
++本文介绍如何在 NVMe over Fabrics（NVMe-oF）RDMA Target 上启用 io stash 和 L0，
++并用 SPDK perf 测量前台业务带宽。
 +建议将 `spdk_tgt` 绑定到同一颗物理 CPU 的核上，在该 CPU 的本地内存中分配大页，
 +并选用连接到该 CPU 的网卡和 NVMe 盘，以减少跨处理器访问。
 +

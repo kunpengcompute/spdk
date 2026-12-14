@@ -1,6 +1,7 @@
 # 在 SPDK Target 上使能 io stash 和 L0
 
-本文介绍如何在 NVMe-oF RDMA Target 上启用 io stash 和 L0，并用 SPDK perf 测量前台业务带宽。
+本文介绍如何在 NVMe over Fabrics（NVMe-oF）RDMA Target 上启用 io stash 和 L0，
+并用 SPDK perf 测量前台业务带宽。
 建议将 `spdk_tgt` 绑定到同一颗物理 CPU 的核上，在该 CPU 的本地内存中分配大页，
 并选用连接到该 CPU 的网卡和 NVMe 盘，以减少跨处理器访问。
 
