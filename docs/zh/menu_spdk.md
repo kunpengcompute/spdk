@@ -2,5 +2,6 @@
 - [KAE版本说明书](release_notes.md)
 - [SPDK KAE加速安装指南](installation_guide.md)
 - [SPDK KAE加速用户指南](user_guide.md)
-- [qdlimit版本说明书](qdlimit_release_notes.md)
-- [qdlimit特性指南](qdlimit_feature_guide.md)
+- [QDlimit版本说明书](qdlimit_release_notes.md)
+- [QDlimit特性指南](qdlimit_feature_guide.md)
+- [IO特性使能文档](l0_enablement.md)
