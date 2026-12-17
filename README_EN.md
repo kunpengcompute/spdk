@@ -1,6 +1,8 @@
 # README<a id="EN-US_TOPIC_0000002521402728"></a>
 
-English | [简体中文](./README.md)
+<!-- md-trans-meta sourceCommit=81771e9019977eef9edd5660aa6b4972c9bf89ba translatedAt=2026-12-14T08:58:34.403Z pushedAt=2026-12-15T11:07:09.484Z -->
+
+[简体中文](./README.md) | English
 
 ## Project Introduction<a id="EN-US_TOPIC_0000002551566043"></a>
 
@@ -16,7 +18,7 @@ The following figure shows the overall architecture of open-source SPDK.
 
 **Figure 1** Software architecture<a id="fig17242642112411"></a><a id="software-architecture"></a>
 
-![](docs/en/figures/introduction.png "Software architecture")
+![Software architecture](docs/en/figures/introduction.png "Software architecture")
 
 SPDK consists of the application protocol layer, storage service layer, block device layer, and driver layer from top to bottom.
 
@@ -47,7 +49,7 @@ This version is available only for the Kunpeng platform.
 
 **Application Scenarios<a id="section1345037193015"></a>**
 
-When SPDK crypto is used, you can use the encryption/decryption feature to offloads the workloads to KAE.
+When SPDK crypto is used, you can use the encryption/decryption feature to offload the workloads to KAE.
 
 In scenarios where SPDK decompression is used, you can use the decompression feature to offload the workloads to KAE.
 
@@ -63,9 +65,12 @@ When SPDK CRC is used, you can use the Huawei-developed CRC algorithm to replace
 │       ├── public_sys-resources      # Public resource directory
 │       ├── installation_guide.md     # SPDK KAE installation guide
 │       ├── user_guide.md             # SPDK KAE user guide
-│       └── release_notes.md          # Release notes
+│       ├── release_notes.md          # KAE release notes
+│       ├── qdlimit_feature_guide.md  # QDlimit feature guide
+│       └── qdlimit_release_notes.md  # QDlimit release notes
 ├── spdk-21.01.1-for-KAE.patch        # SPDK patch for enabling KAE
-└── README.md                         # Introduction
+├── spdk_v23.01.1_dev_L0.patch        # Complete change patch for dev_L0 based on SPDK v23.01.1
+└── README.md                         # Project introduction
 ```
 
 ## Version Description<a id="EN-US_TOPIC_0000002520548958"></a>
@@ -79,6 +84,13 @@ For environmental requirements for KAE-enabled SPDK, KAE installation methods, a
 ## User Guide<a id="EN-US_TOPIC_0000002520989184"></a>
 
 For details about how to use SPDK features, see [User Guide](docs/en/user_guide.md).
+
+## QDlimit Feature
+
+This repository also provides the `dev_L0` branch changes based on SPDK `v23.01.1`. The *QDlimit Feature Guide* describes its principles, build, configuration, and verification methods; the *Release Notes* lists the changes and supporting information for this version.
+
+- [QDlimit Feature Guide](docs/en/qdlimit_feature_guide.md)
+- [QDlimit Release Notes](docs/en/qdlimit_release_notes.md)
 
 ## Security Statement<a id="EN-US_TOPIC_0000002551446047"></a>
 
