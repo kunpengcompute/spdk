@@ -2,6 +2,11 @@
 
 简体中文 | [English](./README_EN.md)
 
+## 最新消息
+
+- \[2026-12-30\]：基于SPDK v23.01.1新增[qdlimit](docs/zh/qdlimit_feature_guide.md)和[L0数据池](docs/zh/l0_enablement.md)特性，支持在NVMe-oF/RDMA场景下按后端bdev动态调整并发深度，提供[配套补丁](spdk_v23.01.1_dev_L0.patch)。
+- \[2024-09-30\]：首次发布适用于SPDK v21.01.1的[KAE使能SPDK版本](docs/zh/release_notes.md)，支持通过KAE加速加解密和压缩，并使用KSAL优化CRC计算。
+
 ## 项目简介<a id="ZH-CN_TOPIC_0000002551566043"></a>
 
 ### 简介<a id="ZH-CN_TOPIC_0000002551566047"></a>
@@ -64,8 +69,9 @@ SPDK整体上从上到下分为应用协议层、存储服务层、块存储设�
 │       ├── installation_guide.md     # SPDK KAE加速安装指南
 │       ├── user_guide.md             # SPDK KAE加速用户指南
 │       ├── release_notes.md          # KAE版本说明书
-│       ├── qdlimit_feature_guide.md  # qdlimit特性指南
-│       └── qdlimit_release_notes.md  # qdlimit版本说明
+│       ├── qdlimit_release_notes.md  # QDlimit版本说明
+│       ├── qdlimit_feature_guide.md  # QDlimit特性指南
+│       └── l0_enablement.md          # L0特性使能文档
 ├── spdk-21.01.1-for-KAE.patch        # SPDK使能KAE补丁文件
 ├── spdk_v23.01.1_dev_L0.patch        # 基于SPDK v23.01.1的dev_L0完整变更补丁
 └── README.md                         # 介绍文档

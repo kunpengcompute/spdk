@@ -4,4 +4,4 @@
 - [SPDK KAE加速用户指南](user_guide.md)
 - [QDlimit版本说明书](qdlimit_release_notes.md)
 - [QDlimit特性指南](qdlimit_feature_guide.md)
-- [IO特性使能文档](l0_enablement.md)
+- [L0特性使能文档](l0_enablement.md)

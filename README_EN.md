@@ -66,8 +66,9 @@ When SPDK CRC is used, you can use the Huawei-developed CRC algorithm to replace
 │       ├── installation_guide.md     # SPDK KAE installation guide
 │       ├── user_guide.md             # SPDK KAE user guide
 │       ├── release_notes.md          # KAE release notes
-│       ├── qdlimit_feature_guide.md  # QDlimit feature guide
-│       └── qdlimit_release_notes.md  # QDlimit release notes
+│       ├── qdlimit_release_notes.md  # QDlimit release notes
+|       ├── qdlimit_feature_guide.md  # QDlimit feature guide
+│       └── l0_enablement.md          # L0 Enablement
 ├── spdk-21.01.1-for-KAE.patch        # SPDK patch for enabling KAE
 ├── spdk_v23.01.1_dev_L0.patch        # Complete change patch for dev_L0 based on SPDK v23.01.1
 └── README.md                         # Project introduction
